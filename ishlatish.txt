@@ -1,0 +1,58 @@
+# Agro Robot Tizimini Ishga Tushirish Bo'yicha Qo'llanma
+
+Ushbu loyiha ikki qismdan iborat: 
+1. ESP32 Firmware (Robotning harakati va nasoslari uchun).
+2. Python Server (Miya qismi - YOLOv8 ko'rish va avtonom boshqaruv).
+
+## 1. Tayyorgarlik
+Avval kerakli kutubxonalarni o'rnatib oling:
+```bash
+pip install -r requirements-windows.txt
+```
+
+## 2. ESP32 ni sozlash
+- `esp32/robot_controller_example.ino` faylini Arduino IDE orqali ESP32 ga yuklang.
+- ESP32 ni kompyuterga USB orqali ulab qo'ying.
+- `config.json` faylida `esp32.serial_port` qismini tekshiring. Agar "auto" bo'lsa, u avtomatik topishga harakat qiladi. Agar ishlamasa, port nomini yozing (masalan: "COM3").
+
+## 3. Tizimni ishga tushirish (Run)
+
+### A) Asosiy rejim (Web Interface + Vision + Control)
+Bu rejimda brauzer orqali robotni boshqarish va kamerani ko'rish mumkin:
+```bash
+python main.py serve
+```
+Ishga tushgandan so'ng brauzerda `http://localhost:8765` manzilini oching.
+
+### B) Kamera va YOLO demo rejimi
+Faqat kamerani va gul aniqlashni tekshirish uchun:
+```bash
+python main.py vision-demo
+```
+
+### C) "Doctor" diagnostika rejimi
+ESP32 va kameralar ulanganligini tekshirish uchun:
+```bash
+python main.py doctor
+```
+
+## 4. Muhim sozlamalar (config.json)
+- `vision.model_path`: YOLO modeli nomi (`yolov8s-world.pt`).
+- `esp32.transport`: "serial" (USB uchun) yoki "http" (Wi-Fi uchun).
+- `auto_spray`: Avtomatik dori sepish sozlamalari (vaqti, masofasi).
+
+---
+## 5. Telefon orqali boshqarish (Wi-Fi)
+Kompyuter va telefon bir xil Wi-Fi tarmoqqa ulangan bo'lsa, robotni telefonda boshqarish mumkin:
+
+1. **Kompyuter IP manzilini aniqlang**:
+   Terminalda `ipconfig` deb yozing va `IPv4 Address` qatorini toping (masalan: `192.168.1.15`).
+2. **Serverni ishga tushiring**:
+   `python main.py serve` komandasini bering.
+3. **Telefonda brauzerni oching**:
+   Brauzerga kompyuteringiz IP manzili va portni yozing. Masalan: `http://192.168.1.15:8765`
+
+**Muhim**: Agar telefon ulanmasa, Windows Firewall (brandmauer) orqali `8765` portiga ruxsat berilganligini tekshiring.
+
+---
+Eslatma: Terminalda run berishdan oldin loyiha papkasida ekanligingizni tekshiring.

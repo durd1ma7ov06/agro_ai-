@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#07100b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Flower Rover" />
+    <title>Flower Rover Operator Console</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/assets/icons/flower-rover-192.png" />
+    <link rel="stylesheet" href="/assets/style.css" />
+  </head>
+  <body>
+    <div class="rotate-overlay" id="rotateOverlay">
+      <div class="rotate-card">
+        <p class="mini-label">Operator</p>
+        <h1>Telefonni yonboshlating</h1>
+      </div>
+    </div>
+
+    <div class="app-shell">
+      <header class="top-bar">
+        <nav class="page-tabs" aria-label="Sahifalar">
+          <button class="page-tab active-tab" id="operatorPageButton" type="button">
+            Operator
+          </button>
+          <button class="page-tab" id="autonomyPageButton" type="button">
+            Avtonom
+          </button>
+          <button class="page-tab" id="diagnosticsPageButton" type="button">
+            Ma'lumotlar
+          </button>
+        </nav>
+      </header>
+
+      <main class="page-stack">
+        <section class="app-page operator-page active-page" id="operatorPage">
+          <section class="control-rail turn-column" aria-label="Burilish tugmalari">
+            <button class="drive-button turn-90" id="turnLeft90Button" type="button">
+              <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 5V2l-4 4 4 4V7a6 6 0 1 1-4.24 10.24l-1.42 1.42A8 8 0 1 0 15 5Z" />
+              </svg>
+              <span class="drive-label">90° Chap</span>
+            </button>
+
+            <div class="turn-pair">
+              <button class="drive-button turn" id="turnLeftButton" type="button">
+                <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 12H8m0 0 5-5m-5 5 5 5" />
+                </svg>
+                <span class="drive-label">Chapga</span>
+              </button>
+              <button class="drive-button turn" id="turnRightButton" type="button">
+                <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 12h12m0 0-5-5m5 5-5 5" />
+                </svg>
+                <span class="drive-label">O'ngga</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="camera-panel" id="cameraPanel" aria-label="Kamera oqimlari">
+            <article
+              class="camera-card"
+              data-camera-card="left"
+              tabindex="0"
+              role="button"
+              aria-pressed="false"
+            >
+              <div class="camera-head">
+                <h2>Chap kamera</h2>
+                <span id="leftCameraBadge" class="camera-badge">offline</span>
+              </div>
+              <img id="leftCameraStream" data-stream="/stream/left" alt="Chap kamera oqimi" />
+              <p class="camera-meta" id="leftCameraMeta">Kutilmoqda...</p>
+            </article>
+
+            <article
+              class="camera-card"
+              data-camera-card="right"
+              tabindex="0"
+              role="button"
+              aria-pressed="false"
+            >
+              <div class="camera-head">
+                <h2>O'ng kamera</h2>
+                <span id="rightCameraBadge" class="camera-badge">offline</span>
+              </div>
+              <img id="rightCameraStream" data-stream="/stream/right" alt="O'ng kamera oqimi" />
+              <p class="camera-meta" id="rightCameraMeta">Kutilmoqda...</p>
+            </article>
+
+            <article
+              class="camera-card"
+              data-camera-card="front"
+              tabindex="0"
+              role="button"
+              aria-pressed="false"
+            >
+              <div class="camera-head">
+                <h2>Old kamera</h2>
+                <span id="frontCameraBadge" class="camera-badge">offline</span>
+              </div>
+              <img id="frontCameraStream" data-stream="/stream/front" alt="Old kamera oqimi" />
+              <p class="camera-meta" id="frontCameraMeta">Kutilmoqda...</p>
+            </article>
+          </section>
+
+          <section class="speed-box" aria-label="Tezlik boshqaruvi">
+            <strong class="speed-readout">Tezlik: <span id="speedValue">120</span> / 255</strong>
+            <input id="speedSlider" type="range" min="0" max="255" value="120" />
+            <div class="spray-actions" aria-label="Sepish boshqaruvi">
+              <button class="manual-spray-button" id="manualSprayButton" type="button" aria-pressed="false">
+                <svg class="spray-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3.5c2.7 3.2 5 6.4 5 9.1a5 5 0 0 1-10 0c0-2.7 2.3-5.9 5-9.1Z" />
+                  <path d="M9.8 15.6c.6.7 1.3 1 2.2 1" />
+                </svg>
+                <span>Sepish</span>
+              </button>
+              <button class="manual-spray-button spray-latch-button" id="sprayLatchButton" type="button" aria-pressed="false">
+                <svg class="spray-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3.5c2.7 3.2 5 6.4 5 9.1a5 5 0 0 1-10 0c0-2.7 2.3-5.9 5-9.1Z" />
+                  <path d="M9.8 15.6c.6.7 1.3 1 2.2 1" />
+                </svg>
+                <span id="sprayLatchLabel">Sepish OFF</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="control-rail move-column" aria-label="Oldinga va orqaga tugmalari">
+            <button class="drive-button turn-90" id="turnRight90Button" type="button">
+              <svg class="drive-icon drive-icon-flip" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 5V2l-4 4 4 4V7a6 6 0 1 1-4.24 10.24l-1.42 1.42A8 8 0 1 0 15 5Z" />
+              </svg>
+              <span class="drive-label">90° O'ng</span>
+            </button>
+            <button class="drive-button forward" id="forwardButton" type="button">
+              <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 20V8m0 0-5 5m5-5 5 5" />
+              </svg>
+              <span class="drive-label">Oldinga</span>
+            </button>
+            <button class="drive-button backward" id="backwardButton" type="button">
+              <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4v12m0 0-5-5m5 5 5-5" />
+              </svg>
+              <span class="drive-label">Orqaga</span>
+            </button>
+          </section>
+        </section>
+
+        <section class="app-page autonomy-page" id="autonomyPage" hidden>
+          <section class="autonomy-panel panel">
+            <div class="panel-head">
+              <p class="mini-label">Avtonom</p>
+              <h2>Reja boshqaruvi</h2>
+            </div>
+
+            <div class="mission-layout">
+              <form class="mission-form" id="missionForm">
+                <label class="field-group" for="missionName">
+                  <span>Reja nomi</span>
+                  <input id="missionName" type="text" value="Chel usti demo" />
+                </label>
+
+                <label class="field-group" for="missionSpeed">
+                  <span>Tezlik: <strong id="missionSpeedValue">180</strong> / 255</span>
+                  <input id="missionSpeed" type="range" min="0" max="255" value="180" />
+                </label>
+
+                <label class="field-group segments-field" for="missionSegments">
+                  <span>Segmentlar JSON</span>
+                  <textarea id="missionSegments" spellcheck="false"></textarea>
+                </label>
+              </form>
+
+              <section class="mission-side" aria-label="Avtonom reja holati">
+                <div class="mission-actions">
+                  <button class="secondary-action" id="previewPlanButton" type="button">Preview</button>
+                  <button class="primary-action" id="startPlanButton" type="button">Start</button>
+                  <button class="danger-action" id="stopPlanButton" type="button">Stop</button>
+                </div>
+
+                <div class="autonomy-status-grid">
+                  <div class="metric-row">
+                    <span>Status</span>
+                    <strong id="planStatusMetric">idle</strong>
+                  </div>
+                  <div class="metric-row">
+                    <span>Progress</span>
+                    <strong id="planProgressMetric">0%</strong>
+                  </div>
+                  <div class="metric-row">
+                    <span>Qolgan vaqt</span>
+                    <strong id="planRemainingMetric">0.0s</strong>
+                  </div>
+                  <div class="metric-row">
+                    <span>Segment</span>
+                    <strong id="planCurrentMetric">-</strong>
+                  </div>
+                </div>
+
+                <pre class="plan-preview" id="planPreview">Reja kutilmoqda...</pre>
+              </section>
+            </div>
+          </section>
+        </section>
+
+        <section class="app-page diagnostics-page" id="diagnosticsPage" hidden>
+          <aside class="diagnostics-panel panel">
+            <div class="panel-head">
+              <p class="mini-label">Ma'lumotlar</p>
+              <h2>Tizim holati</h2>
+            </div>
+
+            <div class="status-grid">
+              <span class="status-pill" id="esp32Badge">ESP32: tekshirilmoqda...</span>
+              <span class="status-pill" id="motionBadge">Harakat: stop</span>
+              <span class="status-pill" id="modeBadge">Mode: manual</span>
+            </div>
+
+            <div class="metric-list">
+              <div class="metric-row">
+                <span>ESP32</span>
+                <strong id="esp32Metric">offline</strong>
+              </div>
+              <div class="metric-row">
+                <span>Speed</span>
+                <strong id="speedMetric">120</strong>
+              </div>
+              <div class="metric-row">
+                <span>Auto spray</span>
+                <strong id="autoSprayMetric">--</strong>
+              </div>
+              <div class="metric-row">
+                <span>Oxirgi spray</span>
+                <strong id="lastSprayMetric">--</strong>
+              </div>
+            </div>
+
+            <div class="action-grid">
+              <button class="stop-button" id="stopButton" type="button">Emergency Stop</button>
+              <label class="toggle-card" for="autoSprayToggle">
+                <span>
+                  <strong>Auto spray</strong>
+                  <small>Detect qiluvchi kamera markazga tushgan gul uchun spray beradigan rejim</small>
+                </span>
+                <input id="autoSprayToggle" type="checkbox" />
+              </label>
+            </div>
+
+            <div class="spray-zone-grid">
+              <article class="spray-card" data-zone="left">
+                <p>Left spray</p>
+                <strong id="leftPumpState">OFF</strong>
+                <button class="test-pump-button" data-pump="left" type="button">Test</button>
+              </article>
+              <article class="spray-card" data-zone="front">
+                <p>Front spray</p>
+                <strong id="frontPumpState">OFF</strong>
+                <button class="test-pump-button" data-pump="front" type="button">Test</button>
+              </article>
+              <article class="spray-card" data-zone="right">
+                <p>Right spray</p>
+                <strong id="rightPumpState">OFF</strong>
+                <button class="test-pump-button" data-pump="right" type="button">Test</button>
+              </article>
+            </div>
+
+            <div class="info-block warnings-block">
+              <p class="mini-label">Ogohlantirishlar</p>
+              <ul id="warningsList" class="warning-list">
+                <li>Holat yangilanmoqda...</li>
+              </ul>
+            </div>
+
+            <div class="info-block tech-block">
+              <p class="mini-label">Texnik holat</p>
+              <div id="diagEsp32" class="diag-text">Ma'lumot kutilmoqda...</div>
+            </div>
+          </aside>
+        </section>
+      </main>
+    </div>
+
+    <script src="/assets/app.js"></script>
+  </body>
+</html>

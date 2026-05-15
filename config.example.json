@@ -1,0 +1,89 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8765
+  },
+  "esp32": {
+    "transport": "serial",
+    "base_url": "http://192.168.4.1",
+    "timeout_sec": 1.2,
+    "firmware_mode": "advanced",
+    "serial_port": "auto",
+    "baudrate": 115200,
+    "serial_timeout_sec": 0.5,
+    "serial_ready_delay_sec": 1.0
+  },
+  "measurements": {
+    "lane_width_cm": 70.0,
+    "robot_width_cm": 65.5,
+    "row_length_m": 7.0,
+    "full_speed_mps": 0.55
+  },
+  "vision": {
+    "model_path": "yolov8s-world.pt",
+    "confidence": 0.22,
+    "imgsz": 320,
+    "detect_every_n_frames": 2,
+    "detection_min_interval_sec": 0.5,
+    "detection_classes": [
+      "flower",
+      "artificial plant"
+    ],
+    "center_crop_fallback": false,
+    "center_crop_ratio": 0.72,
+    "fallback_confidence": 0.16,
+    "stream_width": 480,
+    "stream_height": 360,
+    "capture_fps": 10,
+    "capture_fourcc": "MJPG",
+    "stale_frame_grabs": 0,
+    "reopen_after_failures": 3,
+    "jpeg_quality": 72
+  },
+  "auto_spray": {
+    "default_enabled": true,
+    "pulse_ms": 350,
+    "cooldown_ms": 1200,
+    "center_tolerance_px": 40,
+    "camera_to_pump": {
+      "front": [
+        "left",
+        "right"
+      ]
+    }
+  },
+  "maneuvers": {
+    "turn_90_speed": 0.55,
+    "turn_90_speed_limit": 180,
+    "turn_90_left_seconds": 1.1,
+    "turn_90_right_seconds": 1.1,
+    "turn_90_left_trim": 1.0,
+    "turn_90_right_trim": 1.0,
+    "turn_90_ramp_compensation_sec": 0.12,
+    "manual_turn_min_speed_limit": 180,
+    "manual_turn_deadband": 0.05
+  },
+  "cameras": [
+    {
+      "name": "front",
+      "source": "external:0",
+      "enabled": true,
+      "detect_flowers": true,
+      "rotate_180": true
+    },
+    {
+      "name": "left",
+      "source": "external:1",
+      "enabled": true,
+      "detect_flowers": false,
+      "rotate_180": true
+    },
+    {
+      "name": "right",
+      "source": "external:2",
+      "enabled": true,
+      "detect_flowers": false,
+      "rotate_180": true
+    }
+  ]
+}
