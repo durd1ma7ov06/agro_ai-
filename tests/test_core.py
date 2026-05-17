@@ -2,15 +2,23 @@ from __future__ import annotations
 
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from flower_robot.auto_spray import AutoSprayController
 from flower_robot.autonomy import MissionController, build_mission_plan
 from flower_robot.camera_sources import resolve_camera_source
-from flower_robot.config import load_settings
+from flower_robot.config import load_settings as _load_settings
 from flower_robot.esp32_client import ESP32Client
 from flower_robot.state import RobotStateStore
 from flower_robot.vision import DetectionResult
+
+
+TEST_CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
+
+
+def load_settings():
+    return _load_settings(TEST_CONFIG)
 
 
 class FakeESP32:
@@ -73,11 +81,12 @@ class FlowerRobotCoreTests(unittest.TestCase):
         self.assertGreater(settings.maneuvers.turn_90_ramp_compensation_sec, 0)
         self.assertGreater(settings.maneuvers.manual_turn_min_speed_limit, 0)
 
-    def test_external_camera_alias_skips_builtin_camera_on_windows(self) -> None:
+    def test_external_camera_mapping_on_windows(self) -> None:
         with patch("flower_robot.camera_sources.sys.platform", "win32"):
-            self.assertEqual(resolve_camera_source("external:0"), 1)
-            self.assertEqual(resolve_camera_source("external:1"), 2)
-            self.assertEqual(resolve_camera_source("external:2"), 3)
+            self.assertEqual(resolve_camera_source("external:0"), 0)
+            self.assertEqual(resolve_camera_source("external:1"), 1)
+            self.assertEqual(resolve_camera_source("external:2"), 2)
+            self.assertEqual(resolve_camera_source("external:3"), 3)
 
     def test_serial_esp32_client_protocol(self) -> None:
         settings = load_settings()

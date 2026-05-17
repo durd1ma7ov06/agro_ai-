@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import errno
+import base64
 import json
+import re
 import socket
 import threading
 import time
@@ -9,7 +11,9 @@ from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlparse
+from urllib.request import Request, urlopen
 
 from flower_robot.auto_spray import AutoSprayController
 from flower_robot.autonomy import MissionController, MissionPlan, MissionSegment, build_mission_plan
@@ -92,6 +96,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         if path == "/api/config":
             self._send_json(HTTPStatus.OK, self.context.public_config())
             return
+        if path == "/api/diagnostics/capture":
+            content, status = self.context.capture_diagnostic_frame()
+            if content is None:
+                self._send_json(status, {"ok": False, "error": "no_frame"})
+            else:
+                self._send_bytes(status, content, "image/jpeg")
+            return
         if path.startswith("/stream/"):
             camera_name = path.split("/")[-1]
             self._serve_stream(camera_name)
@@ -155,6 +166,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             if path == "/api/autonomy/stop":
                 response = self.context.stop_plan(payload)
                 self._send_json(HTTPStatus.OK, response)
+                return
+            if path == "/api/diagnostics/analyze":
+                response, code = self.context.analyze_diagnostic_frame(payload)
+                self._send_json(code, response)
                 return
         except ValueError as exc:
             self._send_json(
@@ -326,6 +341,12 @@ class AppContext:
                 "manual_turn_min_speed_limit": self.settings.maneuvers.manual_turn_min_speed_limit,
                 "manual_turn_deadband": self.settings.maneuvers.manual_turn_deadband,
             },
+            "ai_diagnostics": {
+                "enabled": self.settings.ai_diagnostics.enabled,
+                "provider": self.settings.ai_diagnostics.provider,
+                "model": self.settings.ai_diagnostics.model,
+                "has_api_key": bool(self.settings.ai_diagnostics.api_key.strip()),
+            },
             "cameras": [
                 {
                     "name": camera.name,
@@ -337,6 +358,162 @@ class AppContext:
             ],
             "config_path": str(self.settings.config_path),
         }
+
+    def capture_diagnostic_frame(self, camera_name: str = "front") -> tuple[bytes | None, HTTPStatus]:
+        if camera_name not in self.vision.camera_names:
+            return None, HTTPStatus.NOT_FOUND
+        frame = self.vision.get_jpeg(camera_name)
+        if not frame:
+            return None, HTTPStatus.SERVICE_UNAVAILABLE
+        return frame, HTTPStatus.OK
+
+    def analyze_diagnostic_frame(
+        self,
+        payload: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], HTTPStatus]:
+        payload = payload or {}
+        camera_name = str(payload.get("camera") or "front").strip() or "front"
+        frame, status = self.capture_diagnostic_frame(camera_name)
+        if frame is None:
+            return {
+                "ok": False,
+                "error": "no_camera_frame",
+                "detail": "Old kamera kadri topilmadi.",
+            }, status
+
+        diagnostics = self.settings.ai_diagnostics
+        if not diagnostics.enabled:
+            return {
+                "ok": False,
+                "error": "diagnostics_disabled",
+                "detail": "AI diagnostika config ichida o'chirilgan.",
+            }, HTTPStatus.BAD_REQUEST
+        if diagnostics.provider.lower() != "gemini":
+            return {
+                "ok": False,
+                "error": "unsupported_provider",
+                "detail": f"Provider qo'llab-quvvatlanmaydi: {diagnostics.provider}",
+            }, HTTPStatus.BAD_REQUEST
+
+        api_key = diagnostics.api_key.strip()
+        if not api_key:
+            return {
+                "ok": False,
+                "error": "missing_api_key",
+                "detail": "Gemini API kalit config.json yoki GEMINI_API_KEY ichida yo'q.",
+            }, HTTPStatus.BAD_REQUEST
+
+        prompt = str(payload.get("prompt") or "").strip() or self._plant_diagnostic_prompt()
+        request_body = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {
+                            "inline_data": {
+                                "mime_type": "image/jpeg",
+                                "data": base64.b64encode(frame).decode("ascii"),
+                            }
+                        },
+                        {"text": prompt},
+                    ],
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.2,
+                "thinkingConfig": {"thinkingLevel": "low"},
+            },
+        }
+        endpoint = diagnostics.endpoint.rstrip("/")
+        model = quote(diagnostics.model.strip() or "gemini-3-flash-preview", safe="")
+        url = f"{endpoint}/v1beta/models/{model}:generateContent"
+        request = Request(
+            url,
+            data=_json_bytes(request_body),
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "x-goog-api-key": api_key,
+            },
+            method="POST",
+        )
+
+        started_at = time.monotonic()
+        try:
+            with urlopen(request, timeout=diagnostics.timeout_sec) as response:
+                raw_response = response.read()
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            return {
+                "ok": False,
+                "error": "gemini_http_error",
+                "http_status": exc.code,
+                "detail": detail[:1200],
+                "model": diagnostics.model,
+            }, HTTPStatus.BAD_GATEWAY
+        except (URLError, TimeoutError, OSError) as exc:
+            return {
+                "ok": False,
+                "error": "gemini_network_error",
+                "detail": str(exc),
+                "model": diagnostics.model,
+            }, HTTPStatus.BAD_GATEWAY
+
+        try:
+            gemini_response = json.loads(raw_response.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            return {
+                "ok": False,
+                "error": "bad_gemini_response",
+                "detail": str(exc),
+            }, HTTPStatus.BAD_GATEWAY
+
+        text = self._gemini_text(gemini_response)
+        parsed = self._parse_json_text(text)
+        return {
+            "ok": True,
+            "camera": camera_name,
+            "model": diagnostics.model,
+            "elapsed_ms": int((time.monotonic() - started_at) * 1000),
+            "analysis": parsed,
+            "text": text,
+        }, HTTPStatus.OK
+
+    @staticmethod
+    def _plant_diagnostic_prompt() -> str:
+        return (
+            "Rasmda ko'rinayotgan o'simlikni agro diagnostika qiling. "
+            "Faqat aniq ko'rinadigan belgilar bo'yicha xulosa qiling. "
+            "Kasallik bo'lsa ehtimoliy nomini, belgilarini va qisqa tavsiyani yozing; "
+            "sog'lom ko'rinsa shuni ayting. Javobni faqat JSON shaklida qaytaring: "
+            "{\"status\":\"healthy|disease|uncertain\", \"summary\":\"...\", "
+            "\"disease\":\"...\", \"confidence\":0.0, \"signs\":[\"...\"], "
+            "\"recommendation\":\"...\"}"
+        )
+
+    @staticmethod
+    def _gemini_text(response: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for candidate in response.get("candidates", []) or []:
+            content = candidate.get("content") or {}
+            for part in content.get("parts", []) or []:
+                text = part.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "\n".join(parts).strip()
+
+    @staticmethod
+    def _parse_json_text(text: str) -> dict[str, Any] | None:
+        if not text:
+            return None
+        cleaned = text.strip()
+        fence_match = re.search(r"```(?:json)?\s*(.*?)```", cleaned, flags=re.DOTALL | re.IGNORECASE)
+        if fence_match:
+            cleaned = fence_match.group(1).strip()
+        try:
+            parsed = json.loads(cleaned)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
 
     def _accept_manual_seq(self, payload: dict[str, Any]) -> tuple[bool, int | None]:
         raw_seq = payload.get("seq")

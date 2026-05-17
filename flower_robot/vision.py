@@ -7,8 +7,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import cv2
-import numpy as np
+try:
+    import cv2
+except ImportError:  # pragma: no cover - camera support is optional for tests/tools.
+    cv2 = None  # type: ignore[assignment]
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - camera support is optional for tests/tools.
+    np = None  # type: ignore[assignment]
 
 from flower_robot.camera_sources import get_preferred_backend, resolve_camera_source
 from flower_robot.config import AppSettings, CameraConfig
@@ -20,7 +27,22 @@ except Exception:  # noqa: BLE001 - model import is optional at runtime.
     YOLOWorld = None
 
 
+def _vision_dependency_error() -> str | None:
+    missing = []
+    if cv2 is None:
+        missing.append("opencv-python")
+    if np is None:
+        missing.append("numpy")
+    if not missing:
+        return None
+    return "Vision uchun paket topilmadi: " + ", ".join(missing)
+
+
 def _placeholder_frame(title: str, subtitle: str, width: int, height: int) -> np.ndarray:
+    dependency_error = _vision_dependency_error()
+    if dependency_error:
+        raise RuntimeError(dependency_error)
+
     frame = np.zeros((height, width, 3), dtype=np.uint8)
     frame[:] = (26, 39, 34)
     cv2.putText(frame, title, (24, 80), cv2.FONT_HERSHEY_DUPLEX, 1.3, (122, 209, 109), 2)
@@ -43,6 +65,11 @@ class DetectionEngine:
         self._model = None
         self._enabled = False
         self._error: str | None = None
+
+        dependency_error = _vision_dependency_error()
+        if dependency_error:
+            self._error = dependency_error
+            return
 
         model_path = Path(settings.vision.model_path)
         if YOLOWorld is None:
@@ -300,6 +327,10 @@ class CameraWorker:
         return self.camera.name == "front"
 
     def _encode_placeholder(self, title: str, subtitle: str) -> bytes:
+        dependency_error = _vision_dependency_error()
+        if dependency_error:
+            return b""
+
         frame = _placeholder_frame(
             f"{self.camera.name.upper()} CAMERA",
             f"{title} | {subtitle}",
@@ -441,6 +472,16 @@ class CameraWorker:
             self._stop_event.wait(0.12)
 
     def _run(self) -> None:
+        dependency_error = _vision_dependency_error()
+        if dependency_error:
+            self._state.update_camera(
+                self.camera.name,
+                online=False,
+                fps=0.0,
+                error=dependency_error,
+            )
+            return
+
         if isinstance(self.camera.source, str) and self.camera.source.startswith("demo:"):
             self._run_demo()
             return
@@ -562,8 +603,11 @@ class VisionHub:
         return list(self._workers.keys())
 
     def start(self) -> None:
+        # Kameralarni navbatma-navbat ishga tushiramiz, USB bandwidth
+        # konfliktidan saqlanish uchun har biri orasida pauza qo'yamiz.
         for worker in self._workers.values():
             worker.start()
+            time.sleep(0.6)
 
     def stop(self) -> None:
         for worker in self._workers.values():

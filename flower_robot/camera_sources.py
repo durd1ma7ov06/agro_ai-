@@ -19,10 +19,9 @@ INTERNAL_CAMERA_HINTS = (
     "user facing",
 )
 
-# Windows: CAP_ANY (DEFAULT) eng ishonchli, chunki MSMF indeks orqali
-# ochishni qo'llab-quvvatlamaydi ("can't be used to capture by index").
-# Skanerda [0]=ichki, [1]=front, [2]=left, [3]=right topildi.
-WINDOWS_PREFERRED_BACKEND = cv2.CAP_ANY if cv2 is not None else 0
+# Windows: DSHOW backend eng ishonchli ishlaydi 3 ta USB kamera bilan.
+# MSMF ba'zan indeks orqali ochishni qo'llab-quvvatlamaydi.
+WINDOWS_PREFERRED_BACKEND = cv2.CAP_DSHOW if cv2 is not None else 0
 
 
 def _video_name(path: str) -> str:
@@ -64,7 +63,7 @@ def _parse_external_index(source: str) -> int | None:
 
 
 def get_preferred_backend() -> int:
-    """Windows uchun MSMF, Linux uchun V4L2, boshqalar uchun default."""
+    """Windows uchun DSHOW, Linux uchun V4L2, boshqalar uchun default."""
     if cv2 is None:
         return 0
     if os.name == "nt":
@@ -75,6 +74,13 @@ def get_preferred_backend() -> int:
 
 
 def resolve_camera_source(source: int | str) -> int | str:
+    """Resolve camera source.
+
+    Manba quyidagilardan biri bo'lishi mumkin:
+      - integer (masalan, 0, 1, 2) - to'g'ridan-to'g'ri OpenCV indeks
+      - "external:N" - tashqi USB kamera N (Linuxda ichki kamera o'tkazib yuboriladi)
+      - "demo:NAME" - demo kamera (test rejimi)
+    """
     if not isinstance(source, str):
         return source
 
@@ -88,5 +94,10 @@ def resolve_camera_source(source: int | str) -> int | str:
             return candidates[external_index]
         return source
 
-    # On Windows, we use the raw index.
+    # Windows: external:N to'g'ridan-to'g'ri indeks N ga aylanadi.
+    # Foydalanuvchi config.json da 0/1/2/3 indekslarini bilib qo'yishi kerak.
+    # Laptop kamerasini chetlab o'tish uchun aniq indeksni ko'rsating.
+    if os.name == "nt" or sys.platform.startswith("win"):
+        return external_index
+
     return external_index

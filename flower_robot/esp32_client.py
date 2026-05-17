@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from urllib.request import urlopen
 
 from flower_robot.config import Esp32Config, SUPPORTED_PUMP_ZONES
-from flower_robot.serial_ports import resolve_serial_port
+from flower_robot.serial_ports import AUTO_SERIAL_PORT, resolve_serial_port, serial_port_candidates
 from flower_robot.state import RobotStateStore
 
 
@@ -63,10 +63,8 @@ class ESP32Client:
         return body
 
     def _make_serial(self) -> Any:
-        port = resolve_serial_port(self._config.serial_port)
-        if port is None and self._serial_factory is not None:
-            port = self._config.serial_port
-        if port is None:
+        ports = self._serial_port_attempts()
+        if not ports:
             raise RuntimeError(
                 "ESP32 serial port topilmadi. USB kabelni ulang yoki "
                 "config.json ichida esp32.serial_port ni aniq belgilang."
@@ -74,7 +72,7 @@ class ESP32Client:
 
         if self._serial_factory is not None:
             return self._serial_factory(
-                port=port,
+                port=ports[0],
                 baudrate=self._config.baudrate,
                 timeout=self._config.serial_timeout_sec,
                 write_timeout=self._config.serial_timeout_sec,
@@ -85,12 +83,36 @@ class ESP32Client:
         except ImportError as exc:
             raise RuntimeError("pyserial o'rnatilmagan. `pip install pyserial` qiling.") from exc
 
-        return serial.Serial(
-            port=port,
-            baudrate=self._config.baudrate,
-            timeout=self._config.serial_timeout_sec,
-            write_timeout=self._config.serial_timeout_sec,
-        )
+        errors: list[str] = []
+        for port in ports:
+            try:
+                return serial.Serial(
+                    port=port,
+                    baudrate=self._config.baudrate,
+                    timeout=self._config.serial_timeout_sec,
+                    write_timeout=self._config.serial_timeout_sec,
+                )
+            except Exception as exc:  # noqa: BLE001 - pyserial raises several platform-specific errors.
+                errors.append(f"{port}: {exc}")
+
+        raise RuntimeError("ESP32 serial port ochilmadi. " + " | ".join(errors))
+
+    def _serial_port_attempts(self) -> list[str]:
+        configured = (self._config.serial_port or "").strip()
+        ports: list[str] = []
+
+        resolved = resolve_serial_port(configured)
+        if resolved:
+            ports.append(resolved)
+        elif configured and configured.lower() != AUTO_SERIAL_PORT:
+            ports.append(configured)
+        elif self._serial_factory is not None:
+            ports.append(configured or AUTO_SERIAL_PORT)
+
+        for candidate in serial_port_candidates():
+            if candidate not in ports:
+                ports.append(candidate)
+        return ports
 
     def _ensure_serial(self) -> Any:
         if self._serial is not None:

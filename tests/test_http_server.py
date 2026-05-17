@@ -6,12 +6,20 @@ import time
 import unittest
 from functools import partial
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from flower_robot.config import load_settings
+from flower_robot.config import load_settings as _load_settings
 from flower_robot.server import AppContext, RequestHandler
 from flower_robot.vision import DetectionResult
+
+
+TEST_CONFIG = Path(__file__).resolve().parents[1] / "config.example.json"
+
+
+def load_settings():
+    return _load_settings(TEST_CONFIG)
 
 
 class FlowerRobotHttpTests(unittest.TestCase):

@@ -11,7 +11,7 @@ pip install -r requirements-windows.txt
 ```
 
 ## 2. ESP32 ni sozlash
-- `esp32/robot_controller_example.ino` faylini Arduino IDE orqali ESP32 ga yuklang.
+- `esp32/robot_controller_example/robot_controller_example.ino` faylini Arduino IDE orqali ESP32 ga yuklang.
 - ESP32 ni kompyuterga USB orqali ulab qo'ying.
 - `config.json` faylida `esp32.serial_port` qismini tekshiring. Agar "auto" bo'lsa, u avtomatik topishga harakat qiladi. Agar ishlamasa, port nomini yozing (masalan: "COM3").
 

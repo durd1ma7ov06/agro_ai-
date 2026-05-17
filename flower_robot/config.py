@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,16 @@ class ManeuverConfig:
 
 
 @dataclass
+class AiDiagnosticsConfig:
+    enabled: bool = True
+    provider: str = "gemini"
+    api_key: str = ""
+    model: str = "gemini-3-flash-preview"
+    endpoint: str = "https://generativelanguage.googleapis.com"
+    timeout_sec: float = 18.0
+
+
+@dataclass
 class CameraConfig:
     name: str
     source: int | str
@@ -113,6 +124,7 @@ class AppSettings:
     vision: VisionConfig
     auto_spray: AutoSprayConfig
     maneuvers: ManeuverConfig
+    ai_diagnostics: AiDiagnosticsConfig
     cameras: list[CameraConfig]
     config_path: Path
 
@@ -170,6 +182,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "turn_90_ramp_compensation_sec": 0.12,
         "manual_turn_min_speed_limit": 180,
         "manual_turn_deadband": 0.05,
+    },
+    "ai_diagnostics": {
+        "enabled": True,
+        "provider": "gemini",
+        "api_key": "",
+        "model": "gemini-3-flash-preview",
+        "endpoint": "https://generativelanguage.googleapis.com",
+        "timeout_sec": 18.0,
     },
     "cameras": [
         {
@@ -264,6 +284,11 @@ def load_settings(config_path: Path | None = None) -> AppSettings:
     )
     auto_spray = AutoSprayConfig(**auto_spray_dict)
     maneuvers = ManeuverConfig(**config_data["maneuvers"])
+    ai_diagnostics_dict = dict(config_data.get("ai_diagnostics", {}))
+    env_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if env_api_key:
+        ai_diagnostics_dict["api_key"] = env_api_key
+    ai_diagnostics = AiDiagnosticsConfig(**ai_diagnostics_dict)
     cameras = [
         CameraConfig(
             name=item["name"],
@@ -281,6 +306,7 @@ def load_settings(config_path: Path | None = None) -> AppSettings:
         vision=vision,
         auto_spray=auto_spray,
         maneuvers=maneuvers,
+        ai_diagnostics=ai_diagnostics,
         cameras=cameras,
         config_path=runtime_config,
     )

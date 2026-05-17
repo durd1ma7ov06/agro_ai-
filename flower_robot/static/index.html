@@ -37,13 +37,27 @@
 
       <main class="page-stack">
         <section class="app-page operator-page active-page" id="operatorPage">
+          <section class="operator-status" aria-label="Operator holati">
+            <span class="operator-pill" id="operatorEsp32Badge">ESP32: tekshirilmoqda...</span>
+            <span class="operator-pill" id="operatorCameraBadge">Kamera: tekshirilmoqda...</span>
+            <span class="operator-pill" id="operatorMotionBadge">Harakat: stop</span>
+          </section>
+
           <section class="control-rail turn-column" aria-label="Burilish tugmalari">
-            <button class="drive-button turn-90" id="turnLeft90Button" type="button">
-              <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M15 5V2l-4 4 4 4V7a6 6 0 1 1-4.24 10.24l-1.42 1.42A8 8 0 1 0 15 5Z" />
-              </svg>
-              <span class="drive-label">90° Chap</span>
-            </button>
+            <div class="turn-pair">
+              <button class="drive-button turn-90" id="turnLeft90Button" type="button">
+                <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 5V2l-4 4 4 4V7a6 6 0 1 1-4.24 10.24l-1.42 1.42A8 8 0 1 0 15 5Z" />
+                </svg>
+                <span class="drive-label">90° Chap</span>
+              </button>
+              <button class="drive-button turn-90" id="turnRight90Button" type="button">
+                <svg class="drive-icon drive-icon-flip" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M15 5V2l-4 4 4 4V7a6 6 0 1 1-4.24 10.24l-1.42 1.42A8 8 0 1 0 15 5Z" />
+                </svg>
+                <span class="drive-label">90° O'ng</span>
+              </button>
+            </div>
 
             <div class="turn-pair">
               <button class="drive-button turn" id="turnLeftButton" type="button">
@@ -130,12 +144,6 @@
           </section>
 
           <section class="control-rail move-column" aria-label="Oldinga va orqaga tugmalari">
-            <button class="drive-button turn-90" id="turnRight90Button" type="button">
-              <svg class="drive-icon drive-icon-flip" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M15 5V2l-4 4 4 4V7a6 6 0 1 1-4.24 10.24l-1.42 1.42A8 8 0 1 0 15 5Z" />
-              </svg>
-              <span class="drive-label">90° O'ng</span>
-            </button>
             <button class="drive-button forward" id="forwardButton" type="button">
               <svg class="drive-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 20V8m0 0-5 5m5-5 5 5" />
@@ -159,22 +167,56 @@
             </div>
 
             <div class="mission-layout">
-              <form class="mission-form" id="missionForm">
-                <label class="field-group" for="missionName">
-                  <span>Reja nomi</span>
-                  <input id="missionName" type="text" value="Chel usti demo" />
-                </label>
+              <section class="field-planner" aria-label="Dala rejalovchi">
+                <div class="planner-head">
+                  <div>
+                    <p class="mini-label">Dala Rejasi</p>
+                    <h3>Maydon va sepish yo'li</h3>
+                  </div>
+                  <div class="planner-chip-row">
+                    <span class="planner-chip" id="fieldPointCount">0 nuqta</span>
+                    <span class="planner-chip" id="routeRowCount">0 qator</span>
+                  </div>
+                </div>
 
-                <label class="field-group" for="missionSpeed">
-                  <span>Tezlik: <strong id="missionSpeedValue">180</strong> / 255</span>
-                  <input id="missionSpeed" type="range" min="0" max="255" value="180" />
-                </label>
+                <div class="planner-stage">
+                  <iframe
+                    class="planner-satellite-frame"
+                    id="plannerSatelliteFrame"
+                    title="Planner sun'iy yo'ldosh xaritasi"
+                    loading="lazy"
+                    referrerpolicy="no-referrer-when-downgrade"
+                  ></iframe>
+                  <div class="planner-map-shade" aria-hidden="true"></div>
+                  <canvas
+                    id="fieldPlannerCanvas"
+                    width="980"
+                    height="560"
+                    aria-label="Dala konturi va robot yo'li"
+                  ></canvas>
+                  <div class="planner-hud" aria-hidden="true">
+                    <span id="fieldAreaMetric">0.00 ga</span>
+                    <span id="sprayCoverageMetric">0%</span>
+                  </div>
+                </div>
 
-                <label class="field-group segments-field" for="missionSegments">
-                  <span>Segmentlar JSON</span>
-                  <textarea id="missionSegments" spellcheck="false"></textarea>
-                </label>
-              </form>
+                <div class="planner-controls">
+                  <button class="secondary-action" id="fieldPresetButton" type="button">Namuna</button>
+                  <button class="secondary-action" id="clearFieldButton" type="button">Tozalash</button>
+                  <button class="primary-action" id="buildFieldPlanButton" type="button">Segmentga o'tkazish</button>
+                  <button class="secondary-action demo-action" id="playFieldDemoButton" type="button">Demo yurish</button>
+                  <label class="planner-range" for="rowSpacingSlider">
+                    <span>Qator: <strong id="rowSpacingValue">28</strong></span>
+                    <input id="rowSpacingSlider" type="range" min="14" max="54" value="28" />
+                  </label>
+                  <label class="planner-range" for="sprayWidthSlider">
+                    <span>Sepish: <strong id="sprayWidthValue">22</strong></span>
+                    <input id="sprayWidthSlider" type="range" min="10" max="44" value="22" />
+                  </label>
+                </div>
+
+                <p class="planner-status" id="fieldPlannerStatus">Dala rejasi tayyorlanmoqda...</p>
+              </section>
 
               <section class="mission-side" aria-label="Avtonom reja holati">
                 <div class="mission-actions">
@@ -202,9 +244,52 @@
                   </div>
                 </div>
 
+                <form class="mission-form mission-config" id="missionForm">
+                  <label class="field-group" for="missionName">
+                    <span>Reja nomi</span>
+                    <input id="missionName" type="text" value="Chel usti demo" />
+                  </label>
+
+                  <label class="field-group" for="missionSpeed">
+                    <span>Tezlik: <strong id="missionSpeedValue">180</strong> / 255</span>
+                    <input id="missionSpeed" type="range" min="0" max="255" value="180" />
+                  </label>
+
+                  <label class="field-group segments-field" for="missionSegments">
+                    <span>Segmentlar JSON</span>
+                    <textarea id="missionSegments" spellcheck="false"></textarea>
+                  </label>
+                </form>
+
                 <pre class="plan-preview" id="planPreview">Reja kutilmoqda...</pre>
               </section>
             </div>
+
+            <section class="satellite-panel" aria-label="Sun'iy yo'ldosh xaritasi">
+              <div class="satellite-toolbar">
+                <div>
+                  <p class="mini-label">Google Satellite</p>
+                  <h3>Maydon xaritasi</h3>
+                </div>
+                <div class="map-controls">
+                  <label for="mapSearch">
+                    <span>Lokatsiya</span>
+                    <input id="mapSearch" type="text" value="Tashkent Region, Uzbekistan" />
+                  </label>
+                  <label for="mapZoom">
+                    <span>Zoom</span>
+                    <input id="mapZoom" type="number" min="3" max="21" value="18" />
+                  </label>
+                  <button class="secondary-action" id="updateMapButton" type="button">Xaritani och</button>
+                </div>
+              </div>
+              <iframe
+                id="satelliteMapFrame"
+                title="Google satellite xaritasi"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+              ></iframe>
+            </section>
           </section>
         </section>
 
@@ -214,6 +299,73 @@
               <p class="mini-label">Ma'lumotlar</p>
               <h2>Tizim holati</h2>
             </div>
+
+            <section class="plant-diagnostics-panel" aria-label="Old kamera AI diagnostikasi">
+              <div class="diagnostic-camera-card">
+                <div class="camera-head">
+                  <h2>Old kamera diagnostika</h2>
+                  <span id="diagnosticCameraBadge" class="camera-badge">front</span>
+                </div>
+                <img
+                  id="diagnosticFrontStream"
+                  data-stream="/stream/front"
+                  src="/stream/front"
+                  alt="Old kamera diagnostika oqimi"
+                />
+              </div>
+
+              <div class="diagnostic-ai-card">
+                <div class="diagnostic-ai-head">
+                  <div>
+                    <p class="mini-label">AI Analiz</p>
+                    <h3>O'simlik holati</h3>
+                  </div>
+                  <span class="diagnostic-model-pill" id="diagnosticModelBadge">Gemini</span>
+                </div>
+
+                <div class="diagnostic-actions">
+                  <button class="secondary-action" id="capturePlantButton" type="button">Rasm olish</button>
+                  <button class="primary-action" id="analyzePlantButton" type="button">AI diagnostika</button>
+                </div>
+
+                <img
+                  class="diagnostic-snapshot"
+                  id="diagnosticSnapshot"
+                  alt="Diagnostika uchun olingan kadr"
+                />
+
+                <div class="diagnostic-result" id="plantDiagnosisResult">
+                  <strong id="plantDiagnosisTitle">Kadr kutilmoqda</strong>
+                  <p id="plantDiagnosisText">Old kameradan rasm olib, AI diagnostika tugmasini bosing.</p>
+                  <div class="diagnostic-table-wrap">
+                    <table class="diagnostic-table" aria-label="AI diagnostika jadvali">
+                      <tbody>
+                        <tr>
+                          <th scope="row">Holat</th>
+                          <td id="diagnosisStatusCell">-</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Kasallik</th>
+                          <td id="diagnosisDiseaseCell">-</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Ishonch</th>
+                          <td id="diagnosisConfidenceCell">-</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Belgilar</th>
+                          <td id="diagnosisSignsCell">-</td>
+                        </tr>
+                        <tr>
+                          <th scope="row">Tavsiya</th>
+                          <td id="diagnosisRecommendationCell">-</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </section>
 
             <div class="status-grid">
               <span class="status-pill" id="esp32Badge">ESP32: tekshirilmoqda...</span>

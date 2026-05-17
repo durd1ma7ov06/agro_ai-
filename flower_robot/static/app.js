@@ -37,14 +37,34 @@ const DEFAULT_SEGMENTS = [
   { label: "Chel ustida oldinga", left: 0.55, right: 0.55, meters: 7.0 },
   { label: "Joyida burilish", left: -0.45, right: 0.45, seconds: 1.1 },
 ];
+const FIELD_PRESET_POINTS = [
+  { x: 0.14, y: 0.18 },
+  { x: 0.83, y: 0.12 },
+  { x: 0.9, y: 0.72 },
+  { x: 0.63, y: 0.85 },
+  { x: 0.18, y: 0.78 },
+];
 let driveHoldTimer = null;
 let manualSprayHeartbeatTimer = null;
 const manualSprayPointerIds = new Set();
+const fieldPlanner = {
+  points: [],
+  routeRows: [],
+  pathPoints: [],
+  dragIndex: null,
+  demoRunning: false,
+  demoProgress: 0,
+  lastFrameAt: 0,
+  animationFrame: null,
+};
 
 const elements = {
   esp32Badge: document.getElementById("esp32Badge"),
   motionBadge: document.getElementById("motionBadge"),
   modeBadge: document.getElementById("modeBadge"),
+  operatorEsp32Badge: document.getElementById("operatorEsp32Badge"),
+  operatorCameraBadge: document.getElementById("operatorCameraBadge"),
+  operatorMotionBadge: document.getElementById("operatorMotionBadge"),
   operatorPage: document.getElementById("operatorPage"),
   autonomyPage: document.getElementById("autonomyPage"),
   diagnosticsPage: document.getElementById("diagnosticsPage"),
@@ -84,6 +104,20 @@ const elements = {
   leftCameraStream: document.getElementById("leftCameraStream"),
   frontCameraStream: document.getElementById("frontCameraStream"),
   rightCameraStream: document.getElementById("rightCameraStream"),
+  diagnosticCameraBadge: document.getElementById("diagnosticCameraBadge"),
+  diagnosticFrontStream: document.getElementById("diagnosticFrontStream"),
+  diagnosticModelBadge: document.getElementById("diagnosticModelBadge"),
+  capturePlantButton: document.getElementById("capturePlantButton"),
+  analyzePlantButton: document.getElementById("analyzePlantButton"),
+  diagnosticSnapshot: document.getElementById("diagnosticSnapshot"),
+  plantDiagnosisResult: document.getElementById("plantDiagnosisResult"),
+  plantDiagnosisTitle: document.getElementById("plantDiagnosisTitle"),
+  plantDiagnosisText: document.getElementById("plantDiagnosisText"),
+  diagnosisStatusCell: document.getElementById("diagnosisStatusCell"),
+  diagnosisDiseaseCell: document.getElementById("diagnosisDiseaseCell"),
+  diagnosisConfidenceCell: document.getElementById("diagnosisConfidenceCell"),
+  diagnosisSignsCell: document.getElementById("diagnosisSignsCell"),
+  diagnosisRecommendationCell: document.getElementById("diagnosisRecommendationCell"),
   missionForm: document.getElementById("missionForm"),
   missionName: document.getElementById("missionName"),
   missionSpeed: document.getElementById("missionSpeed"),
@@ -97,6 +131,25 @@ const elements = {
   planRemainingMetric: document.getElementById("planRemainingMetric"),
   planCurrentMetric: document.getElementById("planCurrentMetric"),
   planPreview: document.getElementById("planPreview"),
+  mapSearch: document.getElementById("mapSearch"),
+  mapZoom: document.getElementById("mapZoom"),
+  updateMapButton: document.getElementById("updateMapButton"),
+  satelliteMapFrame: document.getElementById("satelliteMapFrame"),
+  plannerSatelliteFrame: document.getElementById("plannerSatelliteFrame"),
+  fieldPlannerCanvas: document.getElementById("fieldPlannerCanvas"),
+  fieldPointCount: document.getElementById("fieldPointCount"),
+  fieldAreaMetric: document.getElementById("fieldAreaMetric"),
+  routeRowCount: document.getElementById("routeRowCount"),
+  sprayCoverageMetric: document.getElementById("sprayCoverageMetric"),
+  rowSpacingSlider: document.getElementById("rowSpacingSlider"),
+  rowSpacingValue: document.getElementById("rowSpacingValue"),
+  sprayWidthSlider: document.getElementById("sprayWidthSlider"),
+  sprayWidthValue: document.getElementById("sprayWidthValue"),
+  fieldPresetButton: document.getElementById("fieldPresetButton"),
+  clearFieldButton: document.getElementById("clearFieldButton"),
+  buildFieldPlanButton: document.getElementById("buildFieldPlanButton"),
+  playFieldDemoButton: document.getElementById("playFieldDemoButton"),
+  fieldPlannerStatus: document.getElementById("fieldPlannerStatus"),
   pumpCards: Array.from(document.querySelectorAll(".spray-card")),
 };
 
@@ -151,6 +204,7 @@ function toggleFocusedCamera(name) {
 function setCameraAvailability(name, available) {
   const card = cameraCardFor(name);
   if (!card) return;
+  card.hidden = !available;
   card.classList.toggle("camera-disabled", !available);
   card.tabIndex = available ? 0 : -1;
   card.setAttribute("aria-disabled", String(!available));
@@ -222,6 +276,42 @@ async function postJson(url, payload = {}) {
   return body;
 }
 
+async function postJsonRequest(url, payload = {}, timeoutMs = 25000) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => {
+    controller.abort();
+  }, timeoutMs);
+
+  let response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      error: error?.name === "AbortError" ? "request_timeout" : "network_error",
+      detail: String(error),
+    };
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  let body = await response.json().catch(() => ({
+    ok: false,
+    error: "bad_response",
+  }));
+  if (!body || typeof body !== "object") {
+    body = { ok: response.ok, value: body };
+  }
+  if (!response.ok) body.http_status = response.status;
+  return body;
+}
+
 function serverNowMs() {
   return Math.round(Date.now() + state.serverClockOffsetMs);
 }
@@ -269,6 +359,9 @@ function setPage(pageName, shouldStop = false) {
 
   if (shouldStop && nextPage !== "operator") {
     void clearDriveAndStop();
+  }
+  if (nextPage === "autonomy") {
+    window.requestAnimationFrame(resizeFieldPlannerCanvas);
   }
 }
 
@@ -350,15 +443,22 @@ function motionLabel(horizontal, vertical) {
 async function sendDrivePayload(payload) {
   if (!canSendManualDrive()) return;
   try {
-    await postJson("/api/control/tank", payload);
+    const response = await postJson("/api/control/tank", payload);
+    if (response?.applied === "offline") {
+      elements.motionBadge.textContent = "Harakat: ESP offline";
+      elements.operatorMotionBadge.textContent = "Harakat: ESP offline";
+    }
   } catch (error) {
     elements.motionBadge.textContent = `Harakat: server xato`;
+    elements.operatorMotionBadge.textContent = "Harakat: server xato";
   }
 }
 
 const sendDriveKeepalive = throttle(() => {
   const { left, right, horizontal, vertical } = getDriveValues();
-  elements.motionBadge.textContent = `Harakat: ${motionLabel(horizontal, vertical)}`;
+  const label = `Harakat: ${motionLabel(horizontal, vertical)}`;
+  elements.motionBadge.textContent = label;
+  elements.operatorMotionBadge.textContent = label;
   void sendDrivePayload({
     left,
     right,
@@ -370,7 +470,9 @@ const sendDriveKeepalive = throttle(() => {
 async function sendCurrentDriveState() {
   if (!canSendManualDrive()) return;
   const { left, right, horizontal, vertical } = getDriveValues();
-  elements.motionBadge.textContent = `Harakat: ${motionLabel(horizontal, vertical)}`;
+  const label = `Harakat: ${motionLabel(horizontal, vertical)}`;
+  elements.motionBadge.textContent = label;
+  elements.operatorMotionBadge.textContent = label;
 
   if (horizontal === 0 && vertical === 0) {
     await postJson("/api/control/stop", { seq: nextCommandSeq() });
@@ -451,6 +553,7 @@ function clearDriveAndStop({ force = false } = {}) {
   markButtonActive();
   syncDriveHoldTimer();
   elements.motionBadge.textContent = "Harakat: stop";
+  elements.operatorMotionBadge.textContent = "Harakat: stop";
   if (!force && !canSendManualDrive()) {
     return Promise.resolve({ ok: true, skipped: "autonomy" });
   }
@@ -662,6 +765,505 @@ elements.sprayLatchButton.addEventListener("click", async () => {
   await setSprayLatch(!state.sprayLatchDesired);
 });
 
+function fieldCanvasFrame() {
+  const canvas = elements.fieldPlannerCanvas;
+  if (!canvas) return null;
+  const rect = canvas.getBoundingClientRect();
+  const width = rect.width > 20 ? rect.width : (canvas.clientWidth || 980);
+  const height = rect.height > 20 ? rect.height : (canvas.clientHeight || 560);
+  const ratio = Math.max(1, window.devicePixelRatio || 1);
+  const pixelWidth = Math.round(width * ratio);
+  const pixelHeight = Math.round(height * ratio);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+  const context = canvas.getContext("2d");
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return { canvas, context, width, height };
+}
+
+function pointToCanvas(point, width, height) {
+  return { x: point.x * width, y: point.y * height };
+}
+
+function distanceBetween(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function polygonArea(points) {
+  if (points.length < 3) return 0;
+  let sum = 0;
+  points.forEach((point, index) => {
+    const next = points[(index + 1) % points.length];
+    sum += point.x * next.y - next.x * point.y;
+  });
+  return Math.abs(sum) / 2;
+}
+
+function scanlineIntersections(points, y) {
+  const intersections = [];
+  points.forEach((point, index) => {
+    const next = points[(index + 1) % points.length];
+    const crosses = (point.y <= y && next.y > y) || (next.y <= y && point.y > y);
+    if (!crosses) return;
+    const ratio = (y - point.y) / (next.y - point.y);
+    intersections.push(point.x + ratio * (next.x - point.x));
+  });
+  return intersections.sort((a, b) => a - b);
+}
+
+function buildFieldRouteRows() {
+  const frame = fieldCanvasFrame();
+  const points = fieldPlanner.points;
+  if (!frame || points.length < 3) {
+    fieldPlanner.routeRows = [];
+    fieldPlanner.pathPoints = [];
+    return;
+  }
+
+  const yValues = points.map((point) => point.y);
+  const minY = Math.max(0.04, Math.min(...yValues));
+  const maxY = Math.min(0.96, Math.max(...yValues));
+  const spacingNorm = clamp(Number(elements.rowSpacingSlider.value) / frame.height, 0.025, 0.2);
+  const rows = [];
+
+  for (let y = minY + spacingNorm * 0.55; y < maxY; y += spacingNorm) {
+    const intersections = scanlineIntersections(points, y);
+    for (let index = 0; index < intersections.length - 1; index += 2) {
+      const left = clamp(intersections[index], 0.04, 0.96);
+      const right = clamp(intersections[index + 1], 0.04, 0.96);
+      if (right - left < 0.045) continue;
+      const reverse = rows.length % 2 === 1;
+      rows.push({
+        a: { x: reverse ? right : left, y },
+        b: { x: reverse ? left : right, y },
+      });
+    }
+  }
+
+  fieldPlanner.routeRows = rows;
+  fieldPlanner.pathPoints = rows.flatMap((row) => [row.a, row.b]);
+}
+
+function routePathLength(points) {
+  let length = 0;
+  for (let index = 1; index < points.length; index += 1) {
+    length += distanceBetween(points[index - 1], points[index]);
+  }
+  return length;
+}
+
+function pointAlongRoute(progress) {
+  const points = fieldPlanner.pathPoints;
+  if (points.length === 0) return null;
+  if (points.length === 1) return { point: points[0], angle: 0 };
+
+  const total = Math.max(routePathLength(points), 0.001);
+  let target = clamp(progress, 0, 1) * total;
+  for (let index = 1; index < points.length; index += 1) {
+    const previous = points[index - 1];
+    const next = points[index];
+    const segmentLength = distanceBetween(previous, next);
+    if (target <= segmentLength) {
+      const ratio = segmentLength <= 0 ? 0 : target / segmentLength;
+      return {
+        point: {
+          x: previous.x + (next.x - previous.x) * ratio,
+          y: previous.y + (next.y - previous.y) * ratio,
+        },
+        angle: Math.atan2(next.y - previous.y, next.x - previous.x),
+      };
+    }
+    target -= segmentLength;
+  }
+  const previous = points[points.length - 2];
+  const point = points[points.length - 1];
+  return { point, angle: Math.atan2(point.y - previous.y, point.x - previous.x) };
+}
+
+function drawFieldPolygon(context, width, height) {
+  const points = fieldPlanner.points;
+  if (points.length === 0) return;
+
+  context.beginPath();
+  points.forEach((point, index) => {
+    const canvasPoint = pointToCanvas(point, width, height);
+    if (index === 0) context.moveTo(canvasPoint.x, canvasPoint.y);
+    else context.lineTo(canvasPoint.x, canvasPoint.y);
+  });
+  if (points.length >= 3) context.closePath();
+
+  context.fillStyle = "rgba(47, 230, 168, 0.12)";
+  context.strokeStyle = points.length >= 3 ? "rgba(216, 255, 118, 0.86)" : "rgba(165, 175, 192, 0.64)";
+  context.lineWidth = 2;
+  context.fill();
+  context.stroke();
+
+  points.forEach((point, index) => {
+    const canvasPoint = pointToCanvas(point, width, height);
+    context.beginPath();
+    context.arc(canvasPoint.x, canvasPoint.y, 6, 0, Math.PI * 2);
+    context.fillStyle = index === fieldPlanner.dragIndex ? "#17edf6" : "#d8ff76";
+    context.fill();
+    context.lineWidth = 2;
+    context.strokeStyle = "rgba(5, 8, 15, 0.9)";
+    context.stroke();
+  });
+}
+
+function drawFieldRoute(context, width, height) {
+  if (fieldPlanner.routeRows.length === 0) return;
+
+  context.save();
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.setLineDash([9, 8]);
+  context.strokeStyle = "rgba(23, 237, 246, 0.34)";
+  context.lineWidth = 2;
+  context.beginPath();
+  fieldPlanner.pathPoints.forEach((point, index) => {
+    const canvasPoint = pointToCanvas(point, width, height);
+    if (index === 0) context.moveTo(canvasPoint.x, canvasPoint.y);
+    else context.lineTo(canvasPoint.x, canvasPoint.y);
+  });
+  context.stroke();
+
+  context.setLineDash([]);
+  fieldPlanner.routeRows.forEach((row, index) => {
+    const a = pointToCanvas(row.a, width, height);
+    const b = pointToCanvas(row.b, width, height);
+    context.strokeStyle = index % 2 === 0 ? "rgba(216, 255, 118, 0.86)" : "rgba(83, 255, 70, 0.68)";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(a.x, a.y);
+    context.lineTo(b.x, b.y);
+    context.stroke();
+  });
+  context.restore();
+}
+
+function drawFieldBackground(context, width, height) {
+  context.clearRect(0, 0, width, height);
+
+  const shade = context.createLinearGradient(0, 0, width, height);
+  shade.addColorStop(0, "rgba(4, 13, 10, 0.18)");
+  shade.addColorStop(0.52, "rgba(5, 8, 15, 0.10)");
+  shade.addColorStop(1, "rgba(2, 5, 10, 0.28)");
+  context.fillStyle = shade;
+  context.fillRect(0, 0, width, height);
+
+  context.save();
+  context.strokeStyle = "rgba(216, 255, 118, 0.12)";
+  context.lineWidth = 1;
+  const spacing = 28;
+  for (let x = -height; x < width + height; x += spacing) {
+    context.beginPath();
+    context.moveTo(x, 0);
+    context.lineTo(x + height, height);
+    context.stroke();
+  }
+  context.strokeStyle = "rgba(23, 237, 246, 0.08)";
+  for (let y = 22; y < height; y += 28) {
+    context.beginPath();
+    context.moveTo(0, y);
+    context.lineTo(width, y);
+    context.stroke();
+  }
+  context.restore();
+}
+
+function drawRover(context, width, height) {
+  const current = pointAlongRoute(fieldPlanner.demoRunning ? fieldPlanner.demoProgress : 0);
+  if (!current) return;
+  const point = pointToCanvas(current.point, width, height);
+  const angle = current.angle;
+  const pulse = performance.now() / 1000;
+
+  if (fieldPlanner.demoRunning) {
+    context.save();
+    context.globalCompositeOperation = "screen";
+    for (let index = 0; index < 18; index += 1) {
+      const fan = (index / 17 - 0.5) * 1.25;
+      const wave = Math.sin(pulse * 7 + index * 1.7) * 5;
+      const distance = 18 + (index % 6) * 9 + wave;
+      const sprayAngle = angle + Math.PI + fan;
+      const x = point.x + Math.cos(sprayAngle) * distance;
+      const y = point.y + Math.sin(sprayAngle) * distance;
+      context.beginPath();
+      context.arc(x, y, 2.2 + (index % 3), 0, Math.PI * 2);
+      context.fillStyle = `rgba(23, 237, 246, ${0.18 + (index % 4) * 0.04})`;
+      context.fill();
+    }
+    context.restore();
+  }
+
+  context.save();
+  context.translate(point.x, point.y);
+  context.rotate(angle);
+  context.fillStyle = "#07100b";
+  context.strokeStyle = "#d8ff76";
+  context.lineWidth = 2;
+  context.beginPath();
+  context.roundRect?.(-13, -9, 26, 18, 6);
+  if (!context.roundRect) {
+    context.rect(-13, -9, 26, 18);
+  }
+  context.fill();
+  context.stroke();
+  context.fillStyle = "#d8ff76";
+  context.beginPath();
+  context.moveTo(15, 0);
+  context.lineTo(4, -6);
+  context.lineTo(4, 6);
+  context.closePath();
+  context.fill();
+  context.restore();
+}
+
+function renderFieldPlannerMetrics() {
+  const area = polygonArea(fieldPlanner.points);
+  const areaHa = area * 1.35;
+  const rowCount = fieldPlanner.routeRows.length;
+  const spacing = Number(elements.rowSpacingSlider.value) || 28;
+  const sprayWidth = Number(elements.sprayWidthSlider.value) || 22;
+  const coverage = rowCount > 0 ? clamp(Math.round((sprayWidth / spacing) * 100), 20, 140) : 0;
+
+  elements.fieldPointCount.textContent = `${fieldPlanner.points.length} nuqta`;
+  elements.routeRowCount.textContent = `${rowCount} qator`;
+  elements.fieldAreaMetric.textContent = `${areaHa.toFixed(2)} ga`;
+  elements.sprayCoverageMetric.textContent = `${coverage}%`;
+  elements.rowSpacingValue.textContent = String(spacing);
+  elements.sprayWidthValue.textContent = String(sprayWidth);
+
+  if (fieldPlanner.points.length < 3) {
+    elements.fieldPlannerStatus.textContent = "Maydon uchun kamida 3 ta nuqta belgilang.";
+  } else if (rowCount === 0) {
+    elements.fieldPlannerStatus.textContent = "Qator oralig'i juda katta. Qator qiymatini kamaytiring.";
+  } else {
+    elements.fieldPlannerStatus.textContent = `${rowCount} qatorli sepish yo'li tayyor.`;
+  }
+}
+
+function drawFieldPlanner() {
+  const frame = fieldCanvasFrame();
+  if (!frame) return;
+  const { context, width, height } = frame;
+  drawFieldBackground(context, width, height);
+  drawFieldPolygon(context, width, height);
+  drawFieldRoute(context, width, height);
+  drawRover(context, width, height);
+  renderFieldPlannerMetrics();
+}
+
+function resizeFieldPlannerCanvas() {
+  buildFieldRouteRows();
+  drawFieldPlanner();
+}
+
+function nearestFieldPoint(point) {
+  const frame = fieldCanvasFrame();
+  if (!frame) return -1;
+  const threshold = 18 / Math.max(frame.width, frame.height);
+  let nearestIndex = -1;
+  let nearestDistance = Infinity;
+  fieldPlanner.points.forEach((candidate, index) => {
+    const distance = distanceBetween(candidate, point);
+    if (distance < threshold && distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = index;
+    }
+  });
+  return nearestIndex;
+}
+
+function eventToFieldPoint(event) {
+  const rect = elements.fieldPlannerCanvas.getBoundingClientRect();
+  return {
+    x: clamp((event.clientX - rect.left) / Math.max(rect.width, 1), 0.03, 0.97),
+    y: clamp((event.clientY - rect.top) / Math.max(rect.height, 1), 0.03, 0.97),
+  };
+}
+
+function rebuildFieldPlanner() {
+  buildFieldRouteRows();
+  drawFieldPlanner();
+}
+
+function loadFieldPreset() {
+  fieldPlanner.points = FIELD_PRESET_POINTS.map((point) => ({ ...point }));
+  fieldPlanner.demoProgress = 0;
+  rebuildFieldPlanner();
+}
+
+function generatedSegmentsFromField() {
+  if (fieldPlanner.routeRows.length === 0) return DEFAULT_SEGMENTS;
+  const visualMeters = 32;
+  const segments = [];
+  fieldPlanner.routeRows.forEach((row, index) => {
+    const rowMeters = clamp(distanceBetween(row.a, row.b) * visualMeters, 1.5, 80);
+    const pump = index % 2 === 0 ? "left" : "right";
+    segments.push({
+      label: `Qator ${index + 1} sepish`,
+      left: 0.55,
+      right: 0.55,
+      meters: Number(rowMeters.toFixed(1)),
+      pump,
+    });
+    if (index < fieldPlanner.routeRows.length - 1) {
+      const turnLeft = index % 2 === 0;
+      segments.push({
+        label: "Keyingi qatorga o'tish",
+        left: turnLeft ? -0.42 : 0.42,
+        right: turnLeft ? 0.42 : -0.42,
+        seconds: 0.75,
+      });
+    }
+  });
+  return segments;
+}
+
+function applyFieldPlanToSegments({ preview = false } = {}) {
+  if (fieldPlanner.points.length < 3 || fieldPlanner.routeRows.length === 0) {
+    rebuildFieldPlanner();
+  }
+  const segments = generatedSegmentsFromField();
+  elements.missionSegments.value = JSON.stringify(segments, null, 2);
+  if (!elements.missionName.value.trim()) {
+    elements.missionName.value = "Dala sepish rejasi";
+  }
+  showPlanMessage(`Dala rejasidan ${segments.length} ta segment tayyorlandi.`, false);
+  if (preview) {
+    void previewMissionPlan();
+  }
+}
+
+function renderFieldDemoButton() {
+  elements.playFieldDemoButton.classList.toggle("demo-running", fieldPlanner.demoRunning);
+  elements.playFieldDemoButton.textContent = fieldPlanner.demoRunning ? "Demo stop" : "Demo yurish";
+}
+
+function animateFieldDemo(timestamp) {
+  if (!fieldPlanner.demoRunning) return;
+  if (!fieldPlanner.lastFrameAt) {
+    fieldPlanner.lastFrameAt = timestamp;
+  }
+  const delta = timestamp - fieldPlanner.lastFrameAt;
+  fieldPlanner.lastFrameAt = timestamp;
+  fieldPlanner.demoProgress = (fieldPlanner.demoProgress + delta * 0.000035) % 1;
+  drawFieldPlanner();
+  fieldPlanner.animationFrame = window.requestAnimationFrame(animateFieldDemo);
+}
+
+function startFieldDemo() {
+  if (fieldPlanner.pathPoints.length < 2) {
+    rebuildFieldPlanner();
+  }
+  if (fieldPlanner.pathPoints.length < 2) {
+    elements.fieldPlannerStatus.textContent = "Demo uchun dala yo'li tayyor emas.";
+    return;
+  }
+  fieldPlanner.demoRunning = true;
+  fieldPlanner.lastFrameAt = 0;
+  renderFieldDemoButton();
+  if (fieldPlanner.animationFrame) {
+    window.cancelAnimationFrame(fieldPlanner.animationFrame);
+  }
+  fieldPlanner.animationFrame = window.requestAnimationFrame(animateFieldDemo);
+}
+
+function stopFieldDemo() {
+  fieldPlanner.demoRunning = false;
+  fieldPlanner.lastFrameAt = 0;
+  if (fieldPlanner.animationFrame) {
+    window.cancelAnimationFrame(fieldPlanner.animationFrame);
+    fieldPlanner.animationFrame = null;
+  }
+  renderFieldDemoButton();
+  drawFieldPlanner();
+}
+
+function toggleFieldDemo() {
+  if (fieldPlanner.demoRunning) stopFieldDemo();
+  else startFieldDemo();
+}
+
+function attachFieldPlannerEvents() {
+  const canvas = elements.fieldPlannerCanvas;
+  if (!canvas) return;
+
+  canvas.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    canvas.setPointerCapture?.(event.pointerId);
+    const point = eventToFieldPoint(event);
+    const nearest = nearestFieldPoint(point);
+    if (nearest >= 0) {
+      fieldPlanner.dragIndex = nearest;
+    } else {
+      fieldPlanner.points.push(point);
+      fieldPlanner.dragIndex = fieldPlanner.points.length - 1;
+    }
+    rebuildFieldPlanner();
+  });
+
+  canvas.addEventListener("pointermove", (event) => {
+    if (fieldPlanner.dragIndex === null) return;
+    event.preventDefault();
+    fieldPlanner.points[fieldPlanner.dragIndex] = eventToFieldPoint(event);
+    rebuildFieldPlanner();
+  });
+
+  const finishDrag = (event) => {
+    if (fieldPlanner.dragIndex === null) return;
+    try {
+      canvas.releasePointerCapture?.(event.pointerId);
+    } catch (error) {
+      // Pointer may already be released by the browser.
+    }
+    fieldPlanner.dragIndex = null;
+    rebuildFieldPlanner();
+  };
+  canvas.addEventListener("pointerup", finishDrag);
+  canvas.addEventListener("pointercancel", finishDrag);
+  canvas.addEventListener("lostpointercapture", finishDrag);
+
+  elements.fieldPresetButton.addEventListener("click", () => {
+    loadFieldPreset();
+    applyFieldPlanToSegments();
+  });
+  elements.clearFieldButton.addEventListener("click", () => {
+    stopFieldDemo();
+    fieldPlanner.points = [];
+    fieldPlanner.routeRows = [];
+    fieldPlanner.pathPoints = [];
+    rebuildFieldPlanner();
+  });
+  elements.buildFieldPlanButton.addEventListener("click", () => {
+    applyFieldPlanToSegments({ preview: true });
+  });
+  elements.playFieldDemoButton.addEventListener("click", toggleFieldDemo);
+  [elements.rowSpacingSlider, elements.sprayWidthSlider].forEach((slider) => {
+    slider.addEventListener("input", () => {
+      rebuildFieldPlanner();
+      setRangeProgress(slider, Number(slider.value), Number(slider.max) || 100);
+    });
+    slider.addEventListener("change", () => {
+      applyFieldPlanToSegments();
+    });
+  });
+  window.addEventListener("resize", () => {
+    window.requestAnimationFrame(resizeFieldPlannerCanvas);
+  });
+  if ("ResizeObserver" in window) {
+    const observer = new ResizeObserver(() => {
+      window.requestAnimationFrame(resizeFieldPlannerCanvas);
+    });
+    observer.observe(canvas);
+  }
+}
+
 function renderMissionSpeed() {
   elements.missionSpeedValue.textContent = elements.missionSpeed.value;
   setRangeProgress(elements.missionSpeed, Number(elements.missionSpeed.value), 255);
@@ -717,6 +1319,9 @@ async function startMissionPlan() {
     const payload = buildMissionPayload();
     const response = await postJson("/api/autonomy/start", payload);
     renderPlanResponse(response);
+    if (response?.ok) {
+      startFieldDemo();
+    }
   } catch (error) {
     showPlanMessage(error.message, true);
   }
@@ -725,15 +1330,149 @@ async function startMissionPlan() {
 async function stopMissionPlan() {
   const response = await postJson("/api/autonomy/stop", {});
   renderPlanResponse(response);
+  stopFieldDemo();
+}
+
+function satelliteMapUrl() {
+  const query = encodeURIComponent(elements.mapSearch.value.trim() || "Tashkent Region, Uzbekistan");
+  const zoom = clamp(Number(elements.mapZoom.value) || 18, 3, 21);
+  elements.mapZoom.value = String(zoom);
+  return `https://maps.google.com/maps?q=${query}&t=k&z=${zoom}&output=embed`;
+}
+
+function updateSatelliteMap() {
+  const url = satelliteMapUrl();
+  elements.satelliteMapFrame.src = url;
+  if (elements.plannerSatelliteFrame) {
+    elements.plannerSatelliteFrame.src = url;
+  }
+}
+
+function setDiagnosisTable(values = {}) {
+  elements.diagnosisStatusCell.textContent = values.status || "-";
+  elements.diagnosisDiseaseCell.textContent = values.disease || "-";
+  elements.diagnosisConfidenceCell.textContent = values.confidence || "-";
+  elements.diagnosisSignsCell.textContent = values.signs || "-";
+  elements.diagnosisRecommendationCell.textContent = values.recommendation || "-";
+}
+
+function setDiagnosisState(title, text, tone = "", tableValues = null) {
+  elements.plantDiagnosisResult.classList.remove("healthy", "disease", "error", "loading");
+  if (tone) elements.plantDiagnosisResult.classList.add(tone);
+  elements.plantDiagnosisTitle.textContent = title;
+  elements.plantDiagnosisText.textContent = text;
+  setDiagnosisTable(tableValues || {});
+}
+
+function captureDiagnosticSnapshot() {
+  const url = `/api/diagnostics/capture?ts=${Date.now()}`;
+  elements.diagnosticSnapshot.src = url;
+  setDiagnosisState(
+    "Rasm olindi",
+    "Snapshot old kameradan yangilandi. AI diagnostika tugmasini bosing.",
+    "",
+    { status: "Kadr tayyor", recommendation: "AI diagnostika tugmasini bosing" }
+  );
+}
+
+function formatDiagnosis(analysis, fallbackText) {
+  if (!analysis || typeof analysis !== "object") {
+    return {
+      title: "AI javobi",
+      text: fallbackText || "Natija matni bo'sh qaytdi.",
+      tone: "",
+      table: { status: "Matn javob", recommendation: fallbackText || "-" },
+    };
+  }
+
+  const status = String(analysis.status || "uncertain").toLowerCase();
+  const disease = analysis.disease || "-";
+  const confidence = Number.isFinite(Number(analysis.confidence))
+    ? `${Math.round(Number(analysis.confidence) * 100)}%`
+    : "-";
+  const signs = Array.isArray(analysis.signs) && analysis.signs.length
+    ? analysis.signs.join(", ")
+    : "-";
+  const recommendation = analysis.recommendation || "-";
+  const summary = analysis.summary || fallbackText || "Qisqa xulosa qaytmadi.";
+  const lines = [summary, recommendation !== "-" ? recommendation : ""].filter(Boolean);
+
+  return {
+    title: status === "healthy"
+      ? "Sog'lom ko'rinadi"
+      : status === "disease"
+        ? "Kasallik ehtimoli bor"
+        : "Aniq emas",
+    text: lines.join("\n"),
+    tone: status === "healthy" ? "healthy" : status === "disease" ? "disease" : "",
+    table: {
+      status: status === "healthy" ? "Sog'lom" : status === "disease" ? "Kasallik ehtimoli" : "Aniq emas",
+      disease,
+      confidence,
+      signs,
+      recommendation,
+    },
+  };
+}
+
+async function analyzeDiagnosticSnapshot() {
+  elements.analyzePlantButton.disabled = true;
+  elements.capturePlantButton.disabled = true;
+  setDiagnosisState(
+    "AI tekshirmoqda",
+    "Old kameradan kadr olinib Gemini modeliga yuborilmoqda...",
+    "loading",
+    { status: "Tekshirilmoqda", recommendation: "Internet va server javobi kutilmoqda" }
+  );
+  if (!elements.diagnosticSnapshot.getAttribute("src")) {
+    captureDiagnosticSnapshot();
+  }
+
+  try {
+    const response = await postJsonRequest("/api/diagnostics/analyze", { camera: "front" }, 30000);
+    if (!response?.ok) {
+      setDiagnosisState(
+        "Diagnostika xato",
+        response?.detail || response?.error || "AI diagnostika bajarilmadi.",
+        "error",
+        { status: "Xato", recommendation: response?.error || "Qayta urinib ko'ring" }
+      );
+      return;
+    }
+
+    const formatted = formatDiagnosis(response.analysis, response.text);
+    setDiagnosisState(formatted.title, formatted.text, formatted.tone, formatted.table);
+    elements.diagnosticModelBadge.textContent = response.model || "Gemini";
+  } catch (error) {
+    setDiagnosisState("Server xato", String(error), "error", { status: "Xato", recommendation: "Serverni tekshiring" });
+  } finally {
+    elements.analyzePlantButton.disabled = false;
+    elements.capturePlantButton.disabled = false;
+  }
 }
 
 elements.missionSegments.value = JSON.stringify(DEFAULT_SEGMENTS, null, 2);
+attachFieldPlannerEvents();
+setRangeProgress(elements.rowSpacingSlider, Number(elements.rowSpacingSlider.value), Number(elements.rowSpacingSlider.max));
+setRangeProgress(elements.sprayWidthSlider, Number(elements.sprayWidthSlider.value), Number(elements.sprayWidthSlider.max));
+loadFieldPreset();
+applyFieldPlanToSegments();
 renderMissionSpeed();
+updateSatelliteMap();
 
 elements.missionSpeed.addEventListener("input", renderMissionSpeed);
 elements.previewPlanButton.addEventListener("click", previewMissionPlan);
 elements.startPlanButton.addEventListener("click", startMissionPlan);
 elements.stopPlanButton.addEventListener("click", stopMissionPlan);
+elements.updateMapButton.addEventListener("click", updateSatelliteMap);
+elements.capturePlantButton.addEventListener("click", captureDiagnosticSnapshot);
+elements.analyzePlantButton.addEventListener("click", analyzeDiagnosticSnapshot);
+elements.mapSearch.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    updateSatelliteMap();
+  }
+});
 
 document.querySelectorAll(".test-pump-button").forEach((button) => {
   button.addEventListener("click", async () => {
@@ -767,6 +1506,8 @@ function setCameraDisabled(name) {
 
 function configureCameraCards(cameraList) {
   state.availableCameras = new Set(cameraList.map((camera) => camera.name));
+  elements.cameraPanel.classList.remove("camera-count-1", "camera-count-2", "camera-count-3");
+  elements.cameraPanel.classList.add(`camera-count-${Math.min(Math.max(state.availableCameras.size, 1), 3)}`);
   CAMERA_NAMES.forEach((name) => {
     const stream = elements[`${name}CameraStream`];
     if (state.availableCameras.has(name)) {
@@ -852,6 +1593,12 @@ async function loadConfig() {
     }
     configureCameraCards(config.cameras || []);
     configurePumpCards(config.auto_spray?.spray_zones || []);
+    if (config.ai_diagnostics) {
+      const model = config.ai_diagnostics.model || "Gemini";
+      elements.diagnosticModelBadge.textContent = config.ai_diagnostics.has_api_key
+        ? model
+        : `${model} | kalit yo'q`;
+    }
   } catch (error) {
     console.error("Config yuklanmadi", error);
   }
@@ -879,19 +1626,41 @@ async function refreshState() {
       `ESP32: online | ${esp32.firmware_mode}`,
       `ESP32: offline | ${esp32.last_error || "javob yo'q"}`
     );
+    setBadge(
+      elements.operatorEsp32Badge,
+      esp32.online,
+      `ESP32 online | ${esp32.serial_port || "-"}`,
+      `ESP32 offline | ${esp32.last_error || "javob yo'q"}`
+    );
     elements.esp32Metric.textContent = esp32.online ? "online" : "offline";
     elements.modeBadge.textContent = `Mode: ${autonomy.running ? "autonomy" : control.mode || "manual"}`;
     elements.autoSprayMetric.textContent = control.auto_spray ? "ON" : "OFF";
     elements.lastSprayMetric.textContent = `${lastSprayTargets} | ${spray.last_trigger_at || "-"}`;
-    elements.motionBadge.textContent = autonomy.running
+    const motionText = autonomy.running
       ? `Harakat: ${autonomy.current_label || autonomy.status || "autonomy"}`
       : `Harakat: ${control.last_command || "stop"}`;
+    elements.motionBadge.textContent = motionText;
+    elements.operatorMotionBadge.textContent = motionText;
 
+    let onlineCameraCount = 0;
     CAMERA_NAMES.forEach((name) => {
       if (!state.availableCameras.has(name)) return;
+      if (cameras[name]?.online) onlineCameraCount += 1;
       setBadge(elements[`${name}CameraBadge`], cameras[name]?.online, "online", "offline");
       elements[`${name}CameraMeta`].textContent = cameraMeta(cameras[name], `${name} kamera`);
     });
+    if (elements.diagnosticCameraBadge) {
+      setBadge(elements.diagnosticCameraBadge, cameras.front?.online, "online", "offline");
+    }
+    if (elements.diagnosticFrontStream && !elements.diagnosticFrontStream.src) {
+      elements.diagnosticFrontStream.src = elements.diagnosticFrontStream.dataset.stream;
+    }
+    setBadge(
+      elements.operatorCameraBadge,
+      onlineCameraCount > 0,
+      `Kamera ${onlineCameraCount}/${state.availableCameras.size || 0} online`,
+      "Kamera offline"
+    );
 
     renderPumpStates(snapshot.pumps || {});
 

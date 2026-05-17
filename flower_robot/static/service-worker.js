@@ -1,4 +1,4 @@
-const CACHE_NAME = "flower-rover-shell-v8";
+const CACHE_NAME = "flower-rover-shell-v13";
 const SHELL_ASSETS = [
   "/",
   "/assets/style.css",

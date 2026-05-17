@@ -61,8 +61,6 @@ def _is_likely_controller_port(device: str, description: str, hwid: str) -> bool
     normalized = device.lower()
     if normalized.startswith(("/dev/ttyusb", "/dev/ttyacm", "/dev/cu.usb")):
         return True
-    if sys.platform.startswith("win") and normalized.startswith("com"):
-        return True
 
     haystack = f"{description} {hwid}".lower()
     usb_keywords = ("usb", "cp210", "ch340", "wch", "silicon labs", "arduino", "esp32")

@@ -32,9 +32,9 @@
     "center_crop_fallback": false,
     "center_crop_ratio": 0.72,
     "fallback_confidence": 0.16,
-    "stream_width": 480,
-    "stream_height": 360,
-    "capture_fps": 10,
+    "stream_width": 424,
+    "stream_height": 240,
+    "capture_fps": 15,
     "capture_fourcc": "MJPG",
     "stale_frame_grabs": 0,
     "reopen_after_failures": 3,
@@ -63,24 +63,32 @@
     "manual_turn_min_speed_limit": 180,
     "manual_turn_deadband": 0.05
   },
+  "ai_diagnostics": {
+    "enabled": true,
+    "provider": "gemini",
+    "api_key": "",
+    "model": "gemini-3-flash-preview",
+    "endpoint": "https://generativelanguage.googleapis.com",
+    "timeout_sec": 18.0
+  },
   "cameras": [
     {
       "name": "front",
-      "source": "external:0",
+      "source": 0,
       "enabled": true,
       "detect_flowers": true,
       "rotate_180": true
     },
     {
       "name": "left",
-      "source": "external:1",
+      "source": 1,
       "enabled": true,
       "detect_flowers": false,
       "rotate_180": true
     },
     {
       "name": "right",
-      "source": "external:2",
+      "source": 2,
       "enabled": true,
       "detect_flowers": false,
       "rotate_180": true

@@ -27,7 +27,7 @@ feedback qo'shish mumkin.
 
 1. `config.example.json` ni `config.json` ga ko'chiring.
 2. Ichidagi `esp32.serial_port` va kamera indekslarini moslang.
-3. ESP32 ga [robot_controller_example.ino](esp32/robot_controller_example.ino) ni yozing.
+3. ESP32 ga [robot_controller_example.ino](esp32/robot_controller_example/robot_controller_example.ino) ni yozing.
 4. Virtual muhitdan:
 
 ```bash
