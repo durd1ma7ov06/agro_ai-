@@ -421,11 +421,10 @@ class AppContext:
             ],
             "generationConfig": {
                 "temperature": 0.2,
-                "thinkingConfig": {"thinkingLevel": "low"},
             },
         }
         endpoint = diagnostics.endpoint.rstrip("/")
-        model = quote(diagnostics.model.strip() or "gemini-3-flash-preview", safe="")
+        model = quote(diagnostics.model.strip() or "gemini-3.5-flash", safe="")
         url = f"{endpoint}/v1beta/models/{model}:generateContent"
         request = Request(
             url,
@@ -483,11 +482,10 @@ class AppContext:
         return (
             "Rasmda ko'rinayotgan o'simlikni agro diagnostika qiling. "
             "Faqat aniq ko'rinadigan belgilar bo'yicha xulosa qiling. "
-            "Kasallik bo'lsa ehtimoliy nomini, belgilarini va qisqa tavsiyani yozing; "
-            "sog'lom ko'rinsa shuni ayting. Javobni faqat JSON shaklida qaytaring: "
-            "{\"status\":\"healthy|disease|uncertain\", \"summary\":\"...\", "
-            "\"disease\":\"...\", \"confidence\":0.0, \"signs\":[\"...\"], "
-            "\"recommendation\":\"...\"}"
+            "Agar kasallik bo'lsa uni muammo deb, nima qilish kerakligini va aniq yechimini yozing; "
+            "sog'lom ko'rinsa ham shunga mos muammo (yo'q), harakat (parvarish), yechim yozing. Javobni faqat JSON shaklida qaytaring: "
+            "{\"status\":\"healthy|disease|uncertain\", \"muammo\":\"...\", "
+            "\"nima_qilish_kerak\":\"...\", \"yechim\":\"...\"}"
         )
 
     @staticmethod
@@ -1127,7 +1125,7 @@ class RobotApplication:
 
         self._context.start_background_tasks()
         local_ip = _get_local_ip()
-        print(f"Flower Rover Control Center ishga tushdi!")
+        print("Flower Rover Control Center ishga tushdi!")
         print(f"Kompyuterda: http://localhost:{self._settings.server.port}")
         print(f"Telefonda:  http://{local_ip}:{self._settings.server.port}")
         print("Telefonni shu tarmoqda ulab brauzerdan yuqoridagi manzilni oching.")

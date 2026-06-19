@@ -76,7 +76,7 @@ class FlowerRobotCoreTests(unittest.TestCase):
         self.assertTrue(settings.cameras[0].detect_flowers)
         self.assertFalse(settings.cameras[1].detect_flowers)
         self.assertFalse(settings.cameras[2].detect_flowers)
-        self.assertEqual([camera.source for camera in settings.cameras], ["external:0", "external:1", "external:2"])
+        self.assertEqual([camera.source for camera in settings.cameras], [0, 1, 2])
         self.assertTrue(all(camera.rotate_180 for camera in settings.cameras))
         self.assertGreater(settings.maneuvers.turn_90_ramp_compensation_sec, 0)
         self.assertGreater(settings.maneuvers.manual_turn_min_speed_limit, 0)

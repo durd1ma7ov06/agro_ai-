@@ -53,7 +53,7 @@ def test_three(width: int, height: int, fps: int, fourcc: str) -> bool:
         cap.release()
     
     if working == 3:
-        print(f"    ✓ HAMMASI ISHLADI!")
+        print("    ✓ HAMMASI ISHLADI!")
         return True
     print(f"    ✗ Faqat {working}/3 ishladi")
     return False
@@ -86,7 +86,7 @@ def main():
     
     print("\n" + "=" * 60)
     if best:
-        print(f"ENG YAXSHI ISHLAYDIGAN KONFIG:")
+        print("ENG YAXSHI ISHLAYDIGAN KONFIG:")
         print(f"  Rezolyutsiya: {best[0]}x{best[1]}")
         print(f"  FPS: {best[2]}")
         print(f"  FOURCC: {best[3]}")

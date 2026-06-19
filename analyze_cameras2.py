@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 
 import cv2
-import numpy as np
 
 
 def open_capture(index: int, backend: int, width: int = 320, height: int = 240, fps: int = 10, fourcc: str = "MJPG") -> cv2.VideoCapture:

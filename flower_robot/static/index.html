@@ -122,6 +122,16 @@
             </article>
           </section>
 
+          <!-- NEW: AI Analysis Result Title Label between Camera and Bottom Controls -->
+          <section class="operator-ai-banner" aria-label="AI Tahlil Tituli">
+            <div class="ai-banner-content">
+              <span class="ai-banner-badge" id="operatorAiBadge">AI Tahlili</span>
+              <strong class="ai-banner-title" id="operatorAiTitle">Tahlil kutilmoqda</strong>
+            </div>
+            <p class="ai-banner-text" id="operatorAiText">Kameradan rasm olinib tekshirilishi kutilmoqda...</p>
+          </section>
+
+
           <section class="speed-box" aria-label="Tezlik boshqaruvi">
             <strong class="speed-readout">Tezlik: <span id="speedValue">120</span> / 255</strong>
             <input id="speedSlider" type="range" min="0" max="255" value="120" />
@@ -274,13 +284,24 @@
                 <div class="map-controls">
                   <label for="mapSearch">
                     <span>Lokatsiya</span>
-                    <input id="mapSearch" type="text" value="Tashkent Region, Uzbekistan" />
+                    <input id="mapSearch" type="text" value="41.308499, 69.247891" />
                   </label>
                   <label for="mapZoom">
                     <span>Zoom</span>
                     <input id="mapZoom" type="number" min="3" max="21" value="18" />
                   </label>
-                  <button class="secondary-action" id="updateMapButton" type="button">Xaritani och</button>
+                  <button class="secondary-action" id="updateMapButton" type="button">Yangilash</button>
+                  <button class="secondary-action" id="myLocationButton" type="button" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; background: linear-gradient(180deg, #d8ff76, #b2db42); color: #05080f; border: 0; box-shadow: 0 4px 12px rgba(216, 255, 118, 0.2);">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="10"/>
+                      <circle cx="12" cy="12" r="3"/>
+                      <line x1="12" y1="1" x2="12" y2="3"/>
+                      <line x1="12" y1="21" x2="12" y2="23"/>
+                      <line x1="1" y1="12" x2="3" y2="12"/>
+                      <line x1="21" y1="12" x2="23" y2="12"/>
+                    </svg>
+                    <span>GPS</span>
+                  </button>
                 </div>
               </div>
               <iframe
@@ -334,35 +355,32 @@
                   alt="Diagnostika uchun olingan kadr"
                 />
 
-                <div class="diagnostic-result" id="plantDiagnosisResult">
-                  <strong id="plantDiagnosisTitle">Kadr kutilmoqda</strong>
-                  <p id="plantDiagnosisText">Old kameradan rasm olib, AI diagnostika tugmasini bosing.</p>
-                  <div class="diagnostic-table-wrap">
-                    <table class="diagnostic-table" aria-label="AI diagnostika jadvali">
-                      <tbody>
-                        <tr>
-                          <th scope="row">Holat</th>
-                          <td id="diagnosisStatusCell">-</td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Kasallik</th>
-                          <td id="diagnosisDiseaseCell">-</td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Ishonch</th>
-                          <td id="diagnosisConfidenceCell">-</td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Belgilar</th>
-                          <td id="diagnosisSignsCell">-</td>
-                        </tr>
-                        <tr>
-                          <th scope="row">Tavsiya</th>
-                          <td id="diagnosisRecommendationCell">-</td>
-                        </tr>
-                      </tbody>
-                    </table>
+              </div>
+
+              <div class="diagnostic-result" id="plantDiagnosisResult" style="grid-column: 1 / -1; margin-top: 4px;">
+                <div class="diagnostic-result-header" style="display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 16px; padding: 14px; background: rgba(83, 255, 70, 0.08); border-radius: 14px; border: 1px solid rgba(83, 255, 70, 0.2);">
+                  <div>
+                    <strong id="plantDiagnosisTitle" style="font-size: 1.3rem; display: block; color: var(--green); margin-bottom: 4px;">Kadr kutilmoqda</strong>
+                    <p id="plantDiagnosisText" style="margin: 0; font-size: 0.9rem; color: var(--text);">Old kameradan rasm olib, AI diagnostika tugmasini bosing.</p>
                   </div>
+                </div>
+                <div class="diagnostic-table-wrap">
+                  <table class="diagnostic-table" aria-label="AI diagnostika jadvali">
+                    <tbody>
+                      <tr>
+                        <th scope="row">Muammo</th>
+                        <td id="diagnosisProblemCell">-</td>
+                      </tr>
+                      <tr>
+                        <th scope="row">Nima qilish kerak</th>
+                        <td id="diagnosisActionCell">-</td>
+                      </tr>
+                      <tr>
+                        <th scope="row">Yechim</th>
+                        <td id="diagnosisSolutionCell">-</td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </section>
@@ -419,6 +437,52 @@
                 <strong id="rightPumpState">OFF</strong>
                 <button class="test-pump-button" data-pump="right" type="button">Test</button>
               </article>
+            </div>
+
+            <!-- Premium SVG Chart and Diagnostics History Section -->
+            <div class="info-block chart-block" style="margin-top: 18px;">
+              <p class="mini-label">Real-Vaqt Tahlili</p>
+              <h3 style="margin: 6px 0 12px; font-size: 1.15rem; font-weight: 600;">Dori sepish va tahlil statistikasi (Oxirgi 10 soniya)</h3>
+              <div class="svg-chart-container" style="background: rgba(8, 13, 22, 0.6); padding: 12px; border-radius: 18px; border: 1px solid var(--line); box-shadow: var(--inset); position: relative;">
+                <svg id="sprayAnalyticsChart" viewBox="0 0 500 160" style="width: 100%; height: auto; display: block; overflow: visible;">
+                  <!-- Y-Axis Gridlines -->
+                  <line x1="40" y1="20" x2="480" y2="20" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
+                  <line x1="40" y1="60" x2="480" y2="60" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
+                  <line x1="40" y1="100" x2="480" y2="100" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
+                  <line x1="40" y1="140" x2="480" y2="140" stroke="rgba(255,255,255,0.15)" stroke-width="1.5" />
+                  
+                  <!-- Y-Axis Labels -->
+                  <text x="32" y="24" fill="var(--muted)" font-size="9" text-anchor="end" font-family="sans-serif">Max</text>
+                  <text x="32" y="84" fill="var(--muted)" font-size="9" text-anchor="end" font-family="sans-serif">Mid</text>
+                  <text x="32" y="144" fill="var(--muted)" font-size="9" text-anchor="end" font-family="sans-serif">0</text>
+                  
+                  <!-- Chart Paths/Lines -->
+                  <path id="leftPumpPath" d="" fill="none" stroke="#53ff46" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <path id="frontPumpPath" d="" fill="none" stroke="#17edf6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                  <path id="rightPumpPath" d="" fill="none" stroke="#ffc61a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+
+                  <!-- Chart Points -->
+                  <g id="chartPointsGroup"></g>
+                </svg>
+              </div>
+              <div class="chart-legend" style="display: flex; gap: 16px; margin-top: 10px; justify-content: center; font-size: 0.8rem;">
+                <span style="display: flex; align-items: center; gap: 6px; color: var(--muted);"><span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #53ff46;"></span>Chap nasos</span>
+                <span style="display: flex; align-items: center; gap: 6px; color: var(--muted);"><span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #17edf6;"></span>Old nasos</span>
+                <span style="display: flex; align-items: center; gap: 6px; color: var(--muted);"><span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ffc61a;"></span>O'ng nasos</span>
+              </div>
+            </div>
+
+            <div class="info-block history-block" style="margin-top: 18px;">
+              <p class="mini-label">Tashxislar Tarixi (TDIU Maydoni)</p>
+              <h3 style="margin: 6px 0 12px; font-size: 1.15rem; font-weight: 600;">Gemini Kasalliklar Diagnostikasi Arxivi</h3>
+              
+              <div id="diagnosticsHistoryList" style="max-height: 240px; overflow-y: auto; background: rgba(8, 13, 22, 0.4); border-radius: 18px; border: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px;">
+                <p class="empty-history-text" style="color: var(--muted); text-align: center; font-size: 0.85rem; padding: 20px 0; margin: 0;">Diagnostika tarixi bo'sh. Birorta o'simlikni AI orqali tekshiring.</p>
+              </div>
+              
+              <button class="primary-action" id="exportReportPdfButton" type="button" style="width: 100%; min-height: 48px; border-radius: 14px; font-weight: 700; background: linear-gradient(180deg, #d8ff76, #b2db42); color: #05080f; cursor: pointer; border: 0; transition: transform 160ms ease; box-shadow: 0 4px 14px rgba(216, 255, 118, 0.25);">
+                Agro-Hisobot PDF Eksport (A4 Format)
+              </button>
             </div>
 
             <div class="info-block warnings-block">

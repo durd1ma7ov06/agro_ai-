@@ -25,6 +25,16 @@ const state = {
   sprayLatchActive: false,
   sprayLatchDesired: false,
   sprayLatchPending: false,
+  diagnosticsHistory: JSON.parse(localStorage.getItem("agro_diagnostics_history")) || [],
+};
+
+const chartState = {
+  history: Array(10).fill(null).map((_, i) => ({
+    time: -9 + i,
+    left: 0,
+    front: 0,
+    right: 0
+  }))
 };
 
 const TURN_FACTOR = 1.15;
@@ -113,11 +123,12 @@ const elements = {
   plantDiagnosisResult: document.getElementById("plantDiagnosisResult"),
   plantDiagnosisTitle: document.getElementById("plantDiagnosisTitle"),
   plantDiagnosisText: document.getElementById("plantDiagnosisText"),
-  diagnosisStatusCell: document.getElementById("diagnosisStatusCell"),
-  diagnosisDiseaseCell: document.getElementById("diagnosisDiseaseCell"),
-  diagnosisConfidenceCell: document.getElementById("diagnosisConfidenceCell"),
-  diagnosisSignsCell: document.getElementById("diagnosisSignsCell"),
-  diagnosisRecommendationCell: document.getElementById("diagnosisRecommendationCell"),
+  operatorAiBadge: document.getElementById("operatorAiBadge"),
+  operatorAiTitle: document.getElementById("operatorAiTitle"),
+  operatorAiText: document.getElementById("operatorAiText"),
+  diagnosisProblemCell: document.getElementById("diagnosisProblemCell"),
+  diagnosisActionCell: document.getElementById("diagnosisActionCell"),
+  diagnosisSolutionCell: document.getElementById("diagnosisSolutionCell"),
   missionForm: document.getElementById("missionForm"),
   missionName: document.getElementById("missionName"),
   missionSpeed: document.getElementById("missionSpeed"),
@@ -151,6 +162,7 @@ const elements = {
   playFieldDemoButton: document.getElementById("playFieldDemoButton"),
   fieldPlannerStatus: document.getElementById("fieldPlannerStatus"),
   pumpCards: Array.from(document.querySelectorAll(".spray-card")),
+  myLocationButton: document.getElementById("myLocationButton"),
 };
 
 function clamp(value, min, max) {
@@ -973,16 +985,40 @@ function drawFieldBackground(context, width, height) {
     context.stroke();
   }
   context.restore();
+
+  // Draw TDIU stadium badge overlay
+  context.save();
+  context.fillStyle = "rgba(16, 27, 20, 0.75)";
+  context.strokeStyle = "rgba(47, 230, 168, 0.35)";
+  context.lineWidth = 1.5;
+  context.beginPath();
+  if (context.roundRect) {
+    context.roundRect(15, 15, 340, 52, 10);
+  } else {
+    context.rect(15, 15, 340, 52);
+  }
+  context.fill();
+  context.stroke();
+
+  context.fillStyle = "#17edf6";
+  context.font = "bold 11px Sora, sans-serif";
+  context.fillText("📍 TDIU AQLLI AGRO-POLIGONI", 25, 32);
+
+  context.fillStyle = "rgba(255, 255, 255, 0.65)";
+  context.font = "9px Sora, sans-serif";
+  context.fillText("Toshkent Davlat Iqtisodiyot Universiteti Tajriba Maydoni", 25, 48);
+  context.restore();
 }
 
 function drawRover(context, width, height) {
-  const current = pointAlongRoute(fieldPlanner.demoRunning ? fieldPlanner.demoProgress : 0);
+  const progress = fieldPlanner.demoRunning ? fieldPlanner.demoProgress : (state.autonomyRunning ? state.autonomyProgress : 0);
+  const current = pointAlongRoute(progress);
   if (!current) return;
   const point = pointToCanvas(current.point, width, height);
   const angle = current.angle;
   const pulse = performance.now() / 1000;
 
-  if (fieldPlanner.demoRunning) {
+  if (fieldPlanner.demoRunning || state.autonomyRunning) {
     context.save();
     context.globalCompositeOperation = "screen";
     for (let index = 0; index < 18; index += 1) {
@@ -1047,6 +1083,37 @@ function renderFieldPlannerMetrics() {
   }
 }
 
+function drawDiagnosticsOnPlanner(context, width, height) {
+  if (!state.diagnosticsHistory || state.diagnosticsHistory.length === 0) return;
+  
+  state.diagnosticsHistory.forEach((item) => {
+    if (!item.coords) return;
+    const canvasPoint = pointToCanvas(item.coords, width, height);
+    const isHealthy = item.analysis?.status?.toLowerCase() === "healthy";
+    
+    context.save();
+    const pulse = Math.sin(performance.now() / 150) * 0.15 + 0.85;
+    context.globalAlpha = pulse;
+    
+    // Draw glowing aura
+    context.beginPath();
+    context.arc(canvasPoint.x, canvasPoint.y, isHealthy ? 8 : 12, 0, Math.PI * 2);
+    context.fillStyle = isHealthy ? "rgba(83, 255, 70, 0.25)" : "rgba(255, 70, 70, 0.35)";
+    context.fill();
+    
+    // Draw core dot
+    context.beginPath();
+    context.arc(canvasPoint.x, canvasPoint.y, isHealthy ? 4.5 : 6, 0, Math.PI * 2);
+    context.fillStyle = isHealthy ? "#53ff46" : "#ff4646";
+    context.fill();
+    
+    context.lineWidth = 1.5;
+    context.strokeStyle = "#ffffff";
+    context.stroke();
+    context.restore();
+  });
+}
+
 function drawFieldPlanner() {
   const frame = fieldCanvasFrame();
   if (!frame) return;
@@ -1054,6 +1121,7 @@ function drawFieldPlanner() {
   drawFieldBackground(context, width, height);
   drawFieldPolygon(context, width, height);
   drawFieldRoute(context, width, height);
+  drawDiagnosticsOnPlanner(context, width, height);
   drawRover(context, width, height);
   renderFieldPlannerMetrics();
 }
@@ -1348,12 +1416,49 @@ function updateSatelliteMap() {
   }
 }
 
+function requestRealLocation() {
+  if ("geolocation" in navigator) {
+    if (elements.myLocationButton) {
+      elements.myLocationButton.disabled = true;
+      elements.myLocationButton.style.opacity = "0.7";
+      const span = elements.myLocationButton.querySelector("span");
+      if (span) span.textContent = "Izlanmoqda...";
+    }
+    
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude;
+        const lon = position.coords.longitude;
+        if (elements.mapSearch) {
+          elements.mapSearch.value = `${lat}, ${lon}`;
+          updateSatelliteMap();
+        }
+        resetMyLocationButtonState();
+      },
+      (error) => {
+        console.warn("GPS joylashuvni aniqlab bo'lmadi:", error);
+        resetMyLocationButtonState();
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  } else {
+    alert("Brauzeringiz GPS aniqlashni qo'llab-quvvatlamaydi.");
+  }
+}
+
+function resetMyLocationButtonState() {
+  if (elements.myLocationButton) {
+    elements.myLocationButton.disabled = false;
+    elements.myLocationButton.style.opacity = "1";
+    const span = elements.myLocationButton.querySelector("span");
+    if (span) span.textContent = "GPS";
+  }
+}
+
 function setDiagnosisTable(values = {}) {
-  elements.diagnosisStatusCell.textContent = values.status || "-";
-  elements.diagnosisDiseaseCell.textContent = values.disease || "-";
-  elements.diagnosisConfidenceCell.textContent = values.confidence || "-";
-  elements.diagnosisSignsCell.textContent = values.signs || "-";
-  elements.diagnosisRecommendationCell.textContent = values.recommendation || "-";
+  if (elements.diagnosisProblemCell) elements.diagnosisProblemCell.textContent = values.problem || "-";
+  if (elements.diagnosisActionCell) elements.diagnosisActionCell.textContent = values.action || "-";
+  if (elements.diagnosisSolutionCell) elements.diagnosisSolutionCell.textContent = values.solution || "-";
 }
 
 function setDiagnosisState(title, text, tone = "", tableValues = null) {
@@ -1361,6 +1466,15 @@ function setDiagnosisState(title, text, tone = "", tableValues = null) {
   if (tone) elements.plantDiagnosisResult.classList.add(tone);
   elements.plantDiagnosisTitle.textContent = title;
   elements.plantDiagnosisText.textContent = text;
+  
+  if (elements.operatorAiTitle) {
+    elements.operatorAiTitle.textContent = title;
+    elements.operatorAiText.textContent = text;
+    elements.operatorAiBadge.style.color = tone === "healthy" ? "var(--green)" : tone === "disease" ? "var(--amber)" : tone === "error" ? "var(--danger)" : "var(--green)";
+    elements.operatorAiBadge.style.boxShadow = tone === "healthy" ? "0 0 12px rgba(83, 255, 70, 0.1)" : tone === "disease" ? "0 0 12px rgba(255, 198, 26, 0.15)" : tone === "error" ? "0 0 12px rgba(239, 92, 86, 0.15)" : "0 0 12px rgba(83, 255, 70, 0.1)";
+    elements.operatorAiBadge.style.borderColor = tone === "healthy" ? "rgba(83, 255, 70, 0.3)" : tone === "disease" ? "rgba(255, 198, 26, 0.4)" : tone === "error" ? "rgba(239, 92, 86, 0.4)" : "rgba(83, 255, 70, 0.3)";
+  }
+  
   setDiagnosisTable(tableValues || {});
 }
 
@@ -1371,7 +1485,7 @@ function captureDiagnosticSnapshot() {
     "Rasm olindi",
     "Snapshot old kameradan yangilandi. AI diagnostika tugmasini bosing.",
     "",
-    { status: "Kadr tayyor", recommendation: "AI diagnostika tugmasini bosing" }
+    { problem: "Kadr tayyor", action: "AI diagnostika tugmasini bosing", solution: "-" }
   );
 }
 
@@ -1381,21 +1495,15 @@ function formatDiagnosis(analysis, fallbackText) {
       title: "AI javobi",
       text: fallbackText || "Natija matni bo'sh qaytdi.",
       tone: "",
-      table: { status: "Matn javob", recommendation: fallbackText || "-" },
+      table: { problem: "Noma'lum", action: "Noma'lum", solution: fallbackText || "-" },
     };
   }
 
   const status = String(analysis.status || "uncertain").toLowerCase();
-  const disease = analysis.disease || "-";
-  const confidence = Number.isFinite(Number(analysis.confidence))
-    ? `${Math.round(Number(analysis.confidence) * 100)}%`
-    : "-";
-  const signs = Array.isArray(analysis.signs) && analysis.signs.length
-    ? analysis.signs.join(", ")
-    : "-";
-  const recommendation = analysis.recommendation || "-";
-  const summary = analysis.summary || fallbackText || "Qisqa xulosa qaytmadi.";
-  const lines = [summary, recommendation !== "-" ? recommendation : ""].filter(Boolean);
+  const problem = analysis.muammo || "-";
+  const action = analysis.nima_qilish_kerak || "-";
+  const solution = analysis.yechim || "-";
+  const lines = [problem !== "-" ? `Muammo: ${problem}` : "", action !== "-" ? `Harakat: ${action}` : ""].filter(Boolean);
 
   return {
     title: status === "healthy"
@@ -1403,14 +1511,12 @@ function formatDiagnosis(analysis, fallbackText) {
       : status === "disease"
         ? "Kasallik ehtimoli bor"
         : "Aniq emas",
-    text: lines.join("\n"),
+    text: lines.join("\n") || fallbackText || "Tahlil yakunlandi.",
     tone: status === "healthy" ? "healthy" : status === "disease" ? "disease" : "",
     table: {
-      status: status === "healthy" ? "Sog'lom" : status === "disease" ? "Kasallik ehtimoli" : "Aniq emas",
-      disease,
-      confidence,
-      signs,
-      recommendation,
+      problem,
+      action,
+      solution,
     },
   };
 }
@@ -1422,7 +1528,7 @@ async function analyzeDiagnosticSnapshot() {
     "AI tekshirmoqda",
     "Old kameradan kadr olinib Gemini modeliga yuborilmoqda...",
     "loading",
-    { status: "Tekshirilmoqda", recommendation: "Internet va server javobi kutilmoqda" }
+    { problem: "Tekshirilmoqda", action: "Kuting...", solution: "Internet va server javobi kutilmoqda" }
   );
   if (!elements.diagnosticSnapshot.getAttribute("src")) {
     captureDiagnosticSnapshot();
@@ -1435,7 +1541,7 @@ async function analyzeDiagnosticSnapshot() {
         "Diagnostika xato",
         response?.detail || response?.error || "AI diagnostika bajarilmadi.",
         "error",
-        { status: "Xato", recommendation: response?.error || "Qayta urinib ko'ring" }
+        { problem: "Xato", action: response?.error || "Qayta urinib ko'ring", solution: "-" }
       );
       return;
     }
@@ -1443,8 +1549,28 @@ async function analyzeDiagnosticSnapshot() {
     const formatted = formatDiagnosis(response.analysis, response.text);
     setDiagnosisState(formatted.title, formatted.text, formatted.tone, formatted.table);
     elements.diagnosticModelBadge.textContent = response.model || "Gemini";
+
+    // Persist diagnosis result to history and trigger UI redrawing
+    if (response.analysis) {
+      const diagItem = {
+        id: Date.now(),
+        time: new Date().toLocaleTimeString(),
+        date: new Date().toLocaleDateString(),
+        analysis: response.analysis,
+        summary: response.text,
+        imageSrc: elements.diagnosticSnapshot.src || "/api/diagnostics/capture",
+        coords: {
+          x: 0.15 + Math.random() * 0.7,
+          y: 0.15 + Math.random() * 0.7
+        }
+      };
+      state.diagnosticsHistory.push(diagItem);
+      localStorage.setItem("agro_diagnostics_history", JSON.stringify(state.diagnosticsHistory));
+      renderDiagnosticsHistoryList();
+      drawFieldPlanner();
+    }
   } catch (error) {
-    setDiagnosisState("Server xato", String(error), "error", { status: "Xato", recommendation: "Serverni tekshiring" });
+    setDiagnosisState("Server xato", String(error), "error", { problem: "Xato", action: "Serverni tekshiring", solution: "-" });
   } finally {
     elements.analyzePlantButton.disabled = false;
     elements.capturePlantButton.disabled = false;
@@ -1465,6 +1591,9 @@ elements.previewPlanButton.addEventListener("click", previewMissionPlan);
 elements.startPlanButton.addEventListener("click", startMissionPlan);
 elements.stopPlanButton.addEventListener("click", stopMissionPlan);
 elements.updateMapButton.addEventListener("click", updateSatelliteMap);
+if (elements.myLocationButton) {
+  elements.myLocationButton.addEventListener("click", requestRealLocation);
+}
 elements.capturePlantButton.addEventListener("click", captureDiagnosticSnapshot);
 elements.analyzePlantButton.addEventListener("click", analyzeDiagnosticSnapshot);
 elements.mapSearch.addEventListener("keydown", (event) => {
@@ -1663,11 +1792,27 @@ async function refreshState() {
     );
 
     renderPumpStates(snapshot.pumps || {});
+    updateSprayChartData(snapshot.pumps || {});
+    
+    // Toggle camera card spray-pulsing class
+    CAMERA_NAMES.forEach((name) => {
+      const card = cameraCardFor(name);
+      if (card) {
+        card.classList.toggle("spray-pulsing", Boolean(snapshot.pumps?.[name]));
+      }
+    });
+
+    state.autonomyRunning = Boolean(autonomy.running);
+    state.autonomyProgress = Number(autonomy.progress || 0);
 
     elements.planStatusMetric.textContent = autonomy.status || "idle";
     elements.planProgressMetric.textContent = `${Math.round(Number(autonomy.progress || 0) * 100)}%`;
     elements.planRemainingMetric.textContent = `${Number(autonomy.remaining_seconds || 0).toFixed(1)}s`;
     elements.planCurrentMetric.textContent = autonomy.current_label || "-";
+
+    if (state.autonomyRunning) {
+      drawFieldPlanner();
+    }
 
     renderWarnings(snapshot.warnings?.length ? snapshot.warnings : ["Ogohlantirish yo'q"]);
     renderDiagnostics(esp32, measurements, spray);
@@ -1716,5 +1861,217 @@ setPage(
       ? "autonomy"
       : "operator"
 );
+
+// ═══════════════════════════════════════════
+// PREMIUM AGRO AI HELPER METHODS
+// ═══════════════════════════════════════════
+
+function renderDiagnosticsHistoryList() {
+  const container = document.getElementById("diagnosticsHistoryList");
+  if (!container) return;
+  if (!state.diagnosticsHistory || state.diagnosticsHistory.length === 0) {
+    container.innerHTML = `<p class="empty-history-text" style="color: var(--muted); text-align: center; font-size: 0.85rem; padding: 20px 0; margin: 0;">Diagnostika tarixi bo'sh. Birorta o'simlikni AI orqali tekshiring.</p>`;
+    return;
+  }
+  container.innerHTML = "";
+  [...state.diagnosticsHistory].reverse().forEach((item) => {
+    const isHealthy = item.analysis?.status?.toLowerCase() === "healthy";
+    const tag = isHealthy 
+      ? `<span class="history-item-healthy-badge">Sog'lom</span>` 
+      : `<span class="history-item-confidence">${Math.round((item.analysis?.confidence || 0) * 100)}%</span>`;
+    const diseaseName = isHealthy ? "Sog'lom o'simlik" : (item.analysis?.muammo || "Kasallik");
+    
+    const div = document.createElement("div");
+    div.className = "history-item";
+    div.innerHTML = `
+      <img src="${item.imageSrc || '/api/diagnostics/capture'}" alt="Snapshot" />
+      <div class="history-item-content">
+        <h4 class="history-item-title">${isHealthy ? 'Sog\'lom barg' : 'Kasallangan barg'} <span class="time">${item.time}</span></h4>
+        <p class="history-item-disease" style="display:flex; justify-content:space-between; align-items:center;">
+          <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:140px;">${diseaseName}</span>
+          ${tag}
+        </p>
+      </div>
+    `;
+    div.addEventListener("click", () => {
+      elements.diagnosticSnapshot.src = item.imageSrc;
+      const formatted = formatDiagnosis(item.analysis, item.summary || item.text);
+      setDiagnosisState(formatted.title, formatted.text, formatted.tone, formatted.table);
+    });
+    container.appendChild(div);
+  });
+}
+
+function updateSprayChartData(pumps) {
+  const newEntry = {
+    time: Date.now(),
+    left: pumps?.left ? 5 : 0,
+    front: pumps?.front ? 5 : 0,
+    right: pumps?.right ? 5 : 0
+  };
+  chartState.history.shift();
+  chartState.history.push(newEntry);
+  renderSpraySVGChart();
+}
+
+function renderSpraySVGChart() {
+  const leftPath = document.getElementById("leftPumpPath");
+  const frontPath = document.getElementById("frontPumpPath");
+  const rightPath = document.getElementById("rightPumpPath");
+  const pointsGroup = document.getElementById("chartPointsGroup");
+  if (!leftPath || !frontPath || !rightPath || !pointsGroup) return;
+
+  const width = 440; // available X space from X=40 to X=480
+  const height = 120; // available Y space from Y=20 to Y=140
+  const startX = 40;
+  const startY = 140;
+
+  let leftPoints = [];
+  let frontPoints = [];
+  let rightPoints = [];
+  pointsGroup.innerHTML = "";
+
+  chartState.history.forEach((entry, idx) => {
+    const x = startX + (idx / 9) * width;
+    
+    // Map 0-5 values to Y range (startY to startY-height)
+    const yLeft = startY - (entry.left / 5) * height;
+    const yFront = startY - (entry.front / 5) * height;
+    const yRight = startY - (entry.right / 5) * height;
+
+    leftPoints.push(`${x},${yLeft}`);
+    frontPoints.push(`${x},${yFront}`);
+    rightPoints.push(`${x},${yRight}`);
+
+    // Draw dots where spray occurred
+    if (entry.left > 0) drawChartDot(x, yLeft, "#53ff46");
+    if (entry.front > 0) drawChartDot(x, yFront, "#17edf6");
+    if (entry.right > 0) drawChartDot(x, yRight, "#ffc61a");
+  });
+
+  leftPath.setAttribute("d", "M " + leftPoints.join(" L "));
+  frontPath.setAttribute("d", "M " + frontPoints.join(" L "));
+  rightPath.setAttribute("d", "M " + rightPoints.join(" L "));
+
+  function drawChartDot(cx, cy, color) {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    circle.setAttribute("cx", String(cx));
+    circle.setAttribute("cy", String(cy));
+    circle.setAttribute("r", "4");
+    circle.setAttribute("fill", color);
+    circle.setAttribute("stroke", "#05080f");
+    circle.setAttribute("stroke-width", "1.5");
+    pointsGroup.appendChild(circle);
+  }
+}
+
+function exportReportToPdf() {
+  let existing = document.getElementById("printableReportArea");
+  if (existing) existing.remove();
+
+  const reportDiv = document.createElement("div");
+  reportDiv.id = "printableReportArea";
+  
+  let diagnosisRows = "";
+  if (!state.diagnosticsHistory || state.diagnosticsHistory.length === 0) {
+    diagnosisRows = `<tr><td colspan="5" style="text-align:center; padding:15px; color:#666;">Diagnostika ma'lumotlari mavjud emas.</td></tr>`;
+  } else {
+    state.diagnosticsHistory.forEach((item, idx) => {
+      const isHealthy = item.analysis?.status?.toLowerCase() === "healthy";
+      const statusTxt = isHealthy ? "Sog'lom" : "Kasallik";
+      const statusStyle = isHealthy ? "color:#2e7d32; font-weight:bold;" : "color:#c62828; font-weight:bold;";
+      diagnosisRows += `
+        <tr style="border-bottom: 1px solid #ddd;">
+          <td style="padding:10px; text-align:center;">${idx + 1}</td>
+          <td style="padding:10px; text-align:center;">${item.date} ${item.time}</td>
+          <td style="padding:10px; ${statusStyle}">${statusTxt}</td>
+          <td style="padding:10px; font-weight:bold;">${item.analysis?.disease || '-'} (${Math.round((item.analysis?.confidence || 0)*100)}%)</td>
+          <td style="padding:10px; font-size:0.9rem;">${item.analysis?.recommendation || item.analysis?.summary || '-'}</td>
+        </tr>
+      `;
+    });
+  }
+
+  const totalChecks = state.diagnosticsHistory.length;
+  const sickCount = state.diagnosticsHistory.filter(i => i.analysis?.status?.toLowerCase() === "disease").length;
+  const healthyCount = totalChecks - sickCount;
+  
+  reportDiv.innerHTML = `
+    <div style="max-width: 800px; margin: 0 auto;">
+      <!-- Header -->
+      <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid #004d40; padding-bottom:15px; margin-bottom:20px;">
+        <div>
+          <h1 style="margin:0; font-size:2rem; color:#004d40; font-family:'Sora', sans-serif;">AGRO AI - FLOWER ROVER</h1>
+          <p style="margin:5px 0 0 0; color:#555; font-size:0.95rem;">Aqlli Robotik Dala Diagnostikasi Tizimi</p>
+        </div>
+        <div style="text-align:right;">
+          <h3 style="margin:0; color:#333; font-family:'Sora', sans-serif;">TDIU ILMIY MARKAZI</h3>
+          <p style="margin:5px 0 0 0; color:#777; font-size:0.85rem;">Toshkent, O'zbekiston</p>
+        </div>
+      </div>
+
+      <!-- Meta Grid -->
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; background:#f9f9f9; padding:15px; border-radius:8px; margin-bottom:25px; border:1px solid #eaeaea; font-family:sans-serif;">
+        <div>
+          <p style="margin:4px 0;"><strong>Hujjat turi:</strong> Avtomatik Diagnostika Dalolati</p>
+          <p style="margin:4px 0;"><strong>Sana / Vaqt:</strong> ${new Date().toLocaleString()}</p>
+          <p style="margin:4px 0;"><strong>Maydon:</strong> TDIU (Toshkent Davlat Iqtisodiyot Universiteti) Stadioni</p>
+        </div>
+        <div>
+          <p style="margin:4px 0;"><strong>Jami tekshirildi:</strong> ${totalChecks} ta o'simlik</p>
+          <p style="margin:4px 0;"><strong>Sog'lom:</strong> <span style="color:#2e7d32; font-weight:bold;">${healthyCount} ta</span></p>
+          <p style="margin:4px 0;"><strong>Kasallik ehtimoli:</strong> <span style="color:#c62828; font-weight:bold;">${sickCount} ta</span></p>
+        </div>
+      </div>
+
+      <!-- Main Title -->
+      <h2 style="color:#004d40; font-size:1.4rem; border-bottom:2px solid #eaeaea; padding-bottom:8px; margin-bottom:15px; font-family:'Sora', sans-serif;">Dala Salomatligi Hisoboti Tahlili</h2>
+      <p style="font-size:0.95rem; line-height:1.6; color:#333; margin-bottom:25px; font-family:sans-serif;">
+        Ushbu hisobot <strong>Agro AI Flower Rover</strong> avtonom agromobil tizimining <strong>Gemini Generative Engine</strong> sun'iy intellekti bilan integratsiyalangan holda TDIU tajriba maydonidagi o'simlik barglarini real-vaqt rejimida tekshirishi natijasida shakllantirildi. Aniqlangan kasalliklar bo'yicha tavsiyalar agro-kimyoviy me'yorlar asosida tayyorlangan.
+      </p>
+
+      <!-- Table -->
+      <table style="width:100%; border-collapse:collapse; margin-bottom:30px; font-size:0.95rem; font-family:sans-serif;">
+        <thead>
+          <tr style="background:#004d40; color:#fff; text-align:left;">
+            <th style="padding:12px 10px; text-align:center; width:50px;">#</th>
+            <th style="padding:12px 10px; text-align:center; width:130px;">Vaqt</th>
+            <th style="padding:12px 10px; width:100px;">Holat</th>
+            <th style="padding:12px 10px; width:180px;">Kasallik turi (AI confidence)</th>
+            <th style="padding:12px 10px;">Sun'iy intellekt tavsiyasi</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${diagnosisRows}
+        </tbody>
+      </table>
+
+      <!-- Signatures -->
+      <div style="margin-top:60px; display:flex; justify-content:space-between; font-family:sans-serif;">
+        <div style="border-top:1px solid #333; width:220px; text-align:center; padding-top:8px;">
+          <p style="margin:0; font-weight:bold; font-size:0.9rem;">Mas'ul operator</p>
+          <p style="margin:4px 0 0 0; font-size:0.8rem; color:#777;">(Imzo, F.I.Sh)</p>
+        </div>
+        <div style="border-top:1px solid #333; width:220px; text-align:center; padding-top:8px;">
+          <p style="margin:0; font-weight:bold; font-size:0.9rem;">TDIU Agronom Mutaxassisi</p>
+          <p style="margin:4px 0 0 0; font-size:0.8rem; color:#777;">(Imzo, Muhr)</p>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(reportDiv);
+  window.print();
+}
+
+// Attach export button event handler
+const exportBtn = document.getElementById("exportReportPdfButton");
+if (exportBtn) {
+  exportBtn.addEventListener("click", exportReportToPdf);
+}
+
+// Initial renders on load
+renderDiagnosticsHistoryList();
+renderSpraySVGChart();
+
 loadConfig().finally(refreshState);
 setInterval(refreshState, 1000);

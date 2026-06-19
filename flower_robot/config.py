@@ -102,7 +102,7 @@ class AiDiagnosticsConfig:
     enabled: bool = True
     provider: str = "gemini"
     api_key: str = ""
-    model: str = "gemini-3-flash-preview"
+    model: str = "gemini-3.5-flash"
     endpoint: str = "https://generativelanguage.googleapis.com"
     timeout_sec: float = 18.0
 
@@ -187,7 +187,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "enabled": True,
         "provider": "gemini",
         "api_key": "",
-        "model": "gemini-3-flash-preview",
+        "model": "gemini-3.5-flash",
         "endpoint": "https://generativelanguage.googleapis.com",
         "timeout_sec": 18.0,
     },
